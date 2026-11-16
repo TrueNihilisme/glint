@@ -1,4 +1,4 @@
-import { $, $$, esc } from './ui/util.js';
+import { $, $$, esc } from './util.js';
 
 // Full-screen player. On the TV: AVPlay (measured: HLS starts in ~1.5 s from the widget's files).
 // Elsewhere: <video> (a desktop Chrome plays mp4, not HLS — enough for development).

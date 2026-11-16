@@ -1,45 +1,8 @@
-import { askKey } from './ui/input.js';
+import { askKey } from '../kit/keyboard.js';
+import { measure, wait, mem, run, reporter, addCss } from '../kit/selftest.js';
 // Self-test for the TV: drives the remote by itself and measures frame times, then POSTs the numbers.
 // Built in only with `GLINT_SELFTEST=<report url> npm run tv`; a normal build drops this code entirely.
 // The report url gets text/plain JSON: {ev:'glint-selftest', step, res}.
-
-function measure(ms) {
-  return new Promise((resolve) => {
-    const ints = [];
-    let last = 0;
-    let t0 = 0;
-    function f(t) {
-      if (!t0) t0 = t;
-      if (last) ints.push(t - last);
-      last = t;
-      if (t - t0 < ms) { requestAnimationFrame(f); return; }
-      ints.sort((a, b) => a - b);
-      let sum = 0;
-      ints.forEach((v) => { sum += v; });
-      resolve({
-        fps: Math.round(1000 / (sum / ints.length) * 10) / 10,
-        p95ms: Math.round(ints[Math.floor(ints.length * 0.95)] || 0),
-        jank: ints.filter((v) => v > 34).length,
-        frames: ints.length + 1,
-      });
-    }
-    requestAnimationFrame(f);
-  });
-}
-
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function mem() {
-  const m = window.performance && performance.memory;
-  return m ? Math.round(m.usedJSHeapSize / 1048576) : null;
-}
-
-// press a sequence while measuring the whole time
-async function run(press, keys, every, ms) {
-  const pending = measure(ms);
-  for (const k of keys) { press(k); await wait(every); }
-  return pending;
-}
 
 // A/B variants of the row animation, switched by a class on #tv; injected only in the self-test build.
 const AB_CSS =
@@ -68,13 +31,7 @@ async function sectionAB(press, send) {
   }
 }
 
-function addAB() {
-  if (document.getElementById('ab-css')) return;
-  const st = document.createElement('style');
-  st.id = 'ab-css';
-  st.textContent = AB_CSS;
-  document.head.appendChild(st);
-}
+const addAB = () => addCss('ab-css', AB_CSS);
 
 async function rowAB(press, send) {
   const tv = document.getElementById('tv');
@@ -221,14 +178,7 @@ async function keyboardFlow(press, send) {
 
 export async function selftest(url, press, mode, hooks) {
   if (mode === 'none') return;   // a test page drives the app itself
-  const send = (step, res) => {
-    try {
-      const x = new XMLHttpRequest();
-      x.open('POST', url, true);
-      x.setRequestHeader('Content-Type', 'text/plain');
-      x.send(JSON.stringify({ ev: 'glint-selftest', step, res }));
-    } catch (e) { /* nothing to report to */ }
-  };
+  const send = reporter(url, 'glint-selftest');
   const t0 = Date.now();
   const rows = Array.prototype.slice.call(document.querySelectorAll('.row h2')).map((h) => h.textContent);
   const cards = document.querySelectorAll('.card .thumb');

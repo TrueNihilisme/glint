@@ -1,9 +1,9 @@
 import { extensions, contextFor, problem } from '../ext/registry.js';
 import { load, save } from '../store.js';
-import { loadPictures } from '../ui/row.js';
-import { esc, $, $$, translateY } from '../ui/util.js';
+import { loadPictures } from '../../kit/row.js';
+import { esc, $, $$, translateY } from '../../kit/util.js';
 import { touch, isFav, toggleFav } from '../library.js';
-import { picOf } from '../ui/color.js';
+import { picOf } from '../../kit/color.js';
 
 // The title page: what the row card knew at once, then details from the first extension that has them.
 // For series: seasons, ranges of 20 when a season is longer, episodes; it opens on the next unwatched one.

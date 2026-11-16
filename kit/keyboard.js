@@ -1,6 +1,6 @@
 import { esc } from './util.js';
 
-// A text prompt with Glint's own on-screen keyboard. Samsung's system keyboard (opened by focusing an <input>)
+// A text prompt with an own on-screen keyboard (kit). Samsung's system keyboard (opened by focusing an <input>)
 // looked out of place and its keys never reached the app on the test TV, so there is no <input> at all:
 // the remote walks a grid of keys, as in Lampa. A physical keyboard and the remote's digit keys type directly.
 //
@@ -30,7 +30,7 @@ const LANG_NAME = { uk: 'УКР', en: 'ENG' };
 
 let active = null;   // the open prompt's key handler
 
-// main.js passes every keydown here first; true = the prompt took it
+// the app's keydown handler passes every key here first; true = the prompt took it
 export function askKey(e) {
   return active ? active(e) : false;
 }
@@ -58,7 +58,7 @@ export function ask(title, value, placeholder, opts) {
       '<div class="kb-field"><span class="kb-text"></span><i class="kb-caret"></i><span class="kb-ph"></span></div>' +
       '<div class="kb"></div>' +
       '<div class="ask-hint">OK — ввести · Назад — скасувати · цифри на пульті теж друкують</div></div>';
-    document.getElementById('tv').appendChild(box);
+    (document.getElementById('tv') || document.body).appendChild(box);
     const field = box.querySelector('.kb-field');
     const textEl = box.querySelector('.kb-text');
     const ph = box.querySelector('.kb-ph');

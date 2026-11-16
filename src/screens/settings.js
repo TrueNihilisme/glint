@@ -1,7 +1,7 @@
 import { load, save } from '../store.js';
 import { entries, setEntries, byUrl, statusOf, settingValue, setSettingValue } from '../ext/registry.js';
-import { ask } from '../ui/input.js';
-import { esc, $, $$ } from '../ui/util.js';
+import { ask } from '../../kit/keyboard.js';
+import { esc, $, $$ } from '../../kit/util.js';
 
 // Settings: the core's own pages on the left (Extensions, Menu, About), the chosen page on the right.
 // Each extension has its own page with the fields it declared, opened from the Extensions list.

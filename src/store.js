@@ -1,17 +1,6 @@
-// Settings on the TV: localStorage under "glint.". Every access is guarded — storage can be full or blocked,
-// and the app must still start.
+import { createStore } from '../kit/store.js';
 
-const P = 'glint.';
-
-export function load(key, def) {
-  try {
-    const v = localStorage.getItem(P + key);
-    return v == null ? def : JSON.parse(v);
-  } catch (e) {
-    return def;
-  }
-}
-
-export function save(key, value) {
-  try { localStorage.setItem(P + key, JSON.stringify(value)); } catch (e) { /* nothing to do */ }
-}
+// Glint's settings live under "glint." (the prefix must not change: it is what is already stored on TVs)
+const store = createStore('glint.');
+export const load = store.load;
+export const save = store.save;

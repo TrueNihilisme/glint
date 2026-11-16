@@ -1,18 +1,18 @@
-import { createFocus } from './focus.js';
-import { KEY, registerMediaKeys, exitApp, fit } from './platform.js';
+import { createFocus } from '../kit/focus.js';
+import { KEY, registerMediaKeys, exitApp, fit } from '../kit/platform.js';
 import { createSection } from './screens/section.js';
 import { createSettings } from './screens/settings.js';
 import { createTitle } from './screens/title.js';
-import { createPlayer } from './player.js';
-import { ask, askKey } from './ui/input.js';
+import { createPlayer } from '../kit/player.js';
+import { ask, askKey } from '../kit/keyboard.js';
 import { libraryRows, sectionFor } from './library.js';
 import { register, loadExtensions, extensions, contextFor, applyPreset, setToast, problem, debugInfo } from './ext/registry.js';
 import { load } from './store.js';
 import { demoSection } from './data/stub.js';
-import { esc, $, $$ } from './ui/util.js';
+import { esc, $, $$ } from '../kit/util.js';
 import { selftest } from './selftest.js';
-import { markKey } from './idle.js';
-import { pictureColor } from './ui/color.js';
+import { markKey } from '../kit/idle.js';
+import { pictureColor } from '../kit/color.js';
 
 /* global GLINT_VERSION, GLINT_PRESET, GLINT_SELFTEST, GLINT_SELFTEST_MODE */
 window.Glint = { version: GLINT_VERSION, register, debug: () => debugInfo() };

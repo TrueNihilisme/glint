@@ -1,5 +1,5 @@
 import { load, save } from '../store.js';
-import { ask } from '../ui/input.js';
+import { ask } from '../../kit/keyboard.js';
 
 // Extensions.
 //

@@ -1,7 +1,7 @@
-import { rowHTML, scrollTrack, loadPictures, styleOf, visibleCount } from '../ui/row.js';
-import { esc, $, $$, translateY } from '../ui/util.js';
-import { whenIdle } from '../idle.js';
-import { picOf } from '../ui/color.js';
+import { rowHTML, scrollTrack, loadPictures, styleOf, visibleCount } from '../../kit/row.js';
+import { esc, $, $$, translateY } from '../../kit/util.js';
+import { whenIdle } from '../../kit/idle.js';
+import { picOf } from '../../kit/color.js';
 
 // A section of the top menu (Movies, Series, …): a hero at the top and rows below.
 // Going down, the page scrolls so the focused row sits under the menu; the menu itself never hides.

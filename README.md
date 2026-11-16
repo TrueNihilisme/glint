@@ -46,12 +46,13 @@ GLINT_TV=<TV ip> npm run tv     # sign, install and launch on the TV
 
 | Path | What |
 |---|---|
+| `kit/` | **Glint kit** — the reusable part for any Tizen 4 TV app: focus, remote keys, rows of cards, on-screen keyboard, player, self-test, build. See [`kit/README.md`](kit/README.md) |
+| `examples/hello/` | the smallest app made with the kit (`npm run hello` → `build/hello.wgt`) |
 | `src/main.js` | boot, top menu, keys |
-| `src/focus.js` | one focus for the screen: zones (rows / columns), remembered positions |
-| `src/screens/section.js` | a section: hero + rows, scrolling under the menu |
-| `src/ui/` | rows, helpers |
-| `src/ext/registry.js` | the extension API (shape only for now) |
-| `src/data/stub.js` | placeholder titles and canvas pictures |
+| `src/screens/` | a section (hero + rows), the title page, settings |
+| `src/ext/registry.js` | the extension API |
+| `src/library.js` | «Continue watching» and «My list» |
+| `src/selftest.js` | Glint's self-test flows (on top of `kit/selftest.js`) |
 | `widget/` | `config.xml` template and the icon |
 | `probes/` | pages that measure the TV |
 
