@@ -107,12 +107,12 @@ function resolveUrl(rel, base) {
   return m[1] + (m[2] || '/').replace(/[^\/]*$/, '') + r;
 }
 
-function hlsQualityLabel(height, bw) {
-  if (height >= 2100) return '2160p';
-  if (height >= 1000) return '1080p';
-  if (height >= 700) return '720p';
-  if (height >= 450) return '480p';
-  if (height >= 320) return '360p';
+function hlsQualityLabel(width, height, bw) {
+  if (width >= 3800 || height >= 2100) return '2160p';
+  if (width >= 1800 || height >= 1000) return '1080p';
+  if (width >= 1200 || height >= 680) return '720p';
+  if (width >= 800 || height >= 440) return '480p';
+  if (width >= 600 || height >= 320) return '360p';
   if (height > 0) return height + 'p';
   return bw > 0 ? Math.round(bw / 1000) + 'k' : '';
 }
@@ -142,9 +142,10 @@ function parseHlsVariants(text, baseUrl) {
     const bwM = /\bBANDWIDTH=(\d+)/i.exec(line) || /\bAVERAGE-BANDWIDTH=(\d+)/i.exec(line);
     const resM = /\bRESOLUTION=(\d+)x(\d+)/i.exec(line);
     const audioM = /\bAUDIO="([^"]+)"/i.exec(line);
+    const width = resM ? parseInt(resM[1], 10) : 0;
     const height = resM ? parseInt(resM[2], 10) : 0;
     const bitrate = bwM ? parseInt(bwM[1], 10) : 0;
-    const label = hlsQualityLabel(height, bitrate);
+    const label = hlsQualityLabel(width, height, bitrate);
     if (!label) continue;
     const item = {
       label,
