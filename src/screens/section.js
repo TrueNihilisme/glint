@@ -3,14 +3,19 @@ import { esc, $, $$, translateY } from '../../kit/util.js';
 import { whenIdle } from '../../kit/idle.js';
 import { picOf } from '../../kit/color.js';
 
-// A section of the top menu (Movies, Series, …): a hero at the top and rows below.
+// A section of the top menu (Movies, Series, …): a framed hero card at the top and rows below.
 // Going down, the page scrolls so the focused row sits under the menu; the menu itself never hides.
 //
 // data: { hero: [Item], rows: [Row], demo?: bool, note?: string }
 // opts: { focus, bg, toast, onDeep(bool), openTitle(item) }
 
-function heroMeta(it) {
-  return it.meta || [it.genre, it.year].filter(Boolean).join(' · ');
+function heroMetaHtml(it) {
+  if (it.meta) return '<span class="t-mitem">' + esc(it.meta) + '</span>';
+  const parts = [];
+  if (it.rating) parts.push('<span class="t-mitem"><b class="t-star">★</b> ' + esc(String(Math.round(it.rating * 10) / 10)) + '</span>');
+  if (it.year) parts.push('<span class="t-mitem">' + esc(it.year) + '</span>');
+  if (it.genre) parts.push('<span class="t-mitem t-mgenre">' + esc(it.genre) + '</span>');
+  return parts.join('');
 }
 
 const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5l13 7.5-13 7.5z"/></svg>';
@@ -25,7 +30,7 @@ export function createSection(root, data, opts) {
 
   root.innerHTML = '<div class="page">' +
     (heroes.length
-      ? '<section class="hero" data-zone="hero"><div class="hero-body"></div><div class="dots">' + heroes.map(() => '<i></i>').join('') + '</div></section>'
+      ? '<section class="hero" data-zone="hero"><div class="hero-card"><div class="hero-bg"></div><div class="hero-scrim"></div><div class="hero-rim"></div><div class="hero-body"></div><div class="dots">' + heroes.map(() => '<i></i>').join('') + '</div></div></section>'
       : '<div class="pad-top"></div>') +
     (data.note ? '<div class="note">' + esc(data.note) + '</div>' : '') +
     data.rows.slice(0, FIRST).map((r, i) => rowHTML('r' + i, r)).join('') + '</div>';
@@ -43,8 +48,7 @@ export function createSection(root, data, opts) {
     const k = liveAt; liveAt = -2; live(k);
   }
 
-  // The hero's text is updated in place: rebuilding it (buttons included) on every switch cost frames and the
-  // focused button had to be found again.
+  // The hero's text and framed backdrop are updated in place: rebuilding it (buttons included) on every switch cost frames.
   function drawHero() {
     const it = heroes[hero];
     if (!it) return;
@@ -53,19 +57,25 @@ export function createSection(root, data, opts) {
       body.innerHTML = '<h1></h1><div class="meta"></div><div class="desc"></div>' +
         '<div class="btns"><span class="btn">' + PLAY_ICON + 'Дивитися</span><span class="btn round">' + INFO_ICON + '</span></div>';
     }
+    const bgEl = $('.hero-bg', page);
+    if (bgEl) {
+      const url = heroPhoto(it);
+      bgEl.style.backgroundImage = url ? 'url("' + url.replace(/["\\]/g, '') + '")' : 'none';
+    }
     const h1 = $('h1', body);
     h1.textContent = it.title;
     h1.className = it.title.length > 22 ? 'long' : '';
-    $('.meta', body).textContent = heroMeta(it);
+    $('.meta', body).innerHTML = heroMetaHtml(it);
     const desc = $('.desc', body);
     desc.textContent = it.desc || '';
     desc.style.display = it.desc ? '' : 'none';
     $$('.dots i', page).forEach((d, i) => { d.className = i === hero ? 'on' : ''; });
-    opts.bg.set(heroPhoto(it), true);
+    opts.bg.set(picOf(it), false);
   }
 
-  // the hero shows its title's photo full-screen; rows below take the focused card's colour
-  function heroPhoto(it) { return it.backdrop || picOf(it); }
+  function heroPhoto(it) {
+    return String(it.backdrop || '').replace('/t/p/w1280/', '/t/p/w780/').replace('/t/p/original/', '/t/p/w780/');
+  }
 
   // Zone positions are read once: reading offsetTop on every key press forces a layout pass.
   let geo = null;
@@ -79,7 +89,7 @@ export function createSection(root, data, opts) {
     if (zone !== 'hero') {
       const g = geo[zone];
       const firstRow = zone === 'r0';
-      y = firstRow && g.bottom <= 1060 ? 0 : -(g.top - 200);
+      y = firstRow && g.bottom <= 1060 ? 0 : -(g.top - 152);
       if (!heroes.length && g.bottom <= 1060) y = 0;
     }
     if (y !== lastY) {
@@ -91,8 +101,6 @@ export function createSection(root, data, opts) {
   }
 
   // Only rows near the focus are «live»: their cards get compositing layers (will-change) and are painted.
-  // Rows further away are hidden. With ~9 rows × 20 cards every card on its own layer the TV ran out of room
-  // and a row of cards fell from ~48 to ~25 fps.
   let rowEls = $$('.row', page);
   let liveAt = -2;
   function live(k) {
@@ -111,7 +119,7 @@ export function createSection(root, data, opts) {
       id: 'hero',
       dir: 'h',
       items: () => $$('.hero .btn', page),
-      onFocus: () => { scrollTo('hero'); live(0); opts.bg.set(heroPhoto(heroes[hero]), true); },
+      onFocus: () => { scrollTo('hero'); live(0); opts.bg.set(picOf(heroes[hero]), false); },
       // past the first / last button the hero switches to the previous / next title, as on Apple TV
       onEdge: (step) => { hero = (hero + step + heroes.length) % heroes.length; drawHero(); },
       onEnter: () => opts.openTitle(heroes[hero]),
@@ -120,38 +128,32 @@ export function createSection(root, data, opts) {
 
   data.rows.forEach((row, ri) => {
     const id = 'r' + ri;
-    const secOf = () => $('[data-zone="' + id + '"]', page);   // a row may not be built yet
+    const secOf = () => $('[data-zone="' + id + '"]', page);
     tracks[id] = { first: 0 };
     zones.push({
       id,
       dir: 'h',
       items: () => { const s = secOf(); return s ? $$('.card', s) : []; },
       onFocus: (i) => {
-        buildMore(ri + 3);    // the rows just below must exist before the page scrolls to them
+        buildMore(ri + 3);
         const sec = secOf();
         live(ri);
         scrollTrack(sec, i, tracks[id], styleOf(row));
-        // the row below comes into view next: start its first pictures now
         const below = $('[data-zone="r' + (ri + 1) + '"]', page);
         if (below) loadPictures(below, 0, visibleCount(styleOf(data.rows[ri + 1])) + 1);
-        // below the hero the background takes the focused card's colour (a photo here took row → row down to
-        // ~4 fps on the TV); in the first row, while the hero is still on screen, it keeps the hero's photo
         const deep = scrollTo(id);
-        if (deep || !heroes.length) opts.bg.set(picOf(row.items[i]));
-        else opts.bg.set(heroPhoto(heroes[hero]), true);
+        if (deep || !heroes.length) opts.bg.set(picOf(row.items[i]), false);
+        else opts.bg.set(picOf(heroes[hero]), false);
       },
       onEnter: (i) => opts.openTitle(row.items[i]),
     });
   });
 
   drawHero();
-  if (!heroes.length && data.rows[0] && data.rows[0].items[0]) opts.bg.set(picOf(data.rows[0].items[0]));
-  // first screen: the first two rows' visible cards, one row after another so decoding is spread out
+  if (!heroes.length && data.rows[0] && data.rows[0].items[0]) opts.bg.set(picOf(data.rows[0].items[0]), false);
   data.rows.slice(0, 2).forEach((row, ri) => {
     setTimeout(() => loadPictures($('[data-zone="r' + ri + '"]', page), 0, visibleCount(styleOf(row)) + 1), ri * 400);
   });
-  // then, only while the remote is quiet, the visible cards of the other rows, one row at a time — so the first
-  // move down to a row doesn't start with a dozen downloads and decodes at once
   let next = 2;
   const ahead = () => {
     if (next >= data.rows.length || !root.contains(page)) return;
@@ -162,16 +164,13 @@ export function createSection(root, data, opts) {
     whenIdle(ahead, 600);
   };
   whenIdle(ahead, 1500);
-  // the hero titles' photos, fetched ahead while the remote is quiet
   whenIdle(() => heroes.forEach((it) => {
-    if (it.backdrop) new Image().src = String(it.backdrop).replace('/t/p/w1280/', '/t/p/w780/').replace('/t/p/original/', '/t/p/w780/');
+    if (it.backdrop) new Image().src = heroPhoto(it);
   }), 2500);
 
-  // Sections are kept and shown again when the viewer comes back (see main.js); restore() puts back what lives
-  // outside the page: the background and the dimmed look below the hero.
   function restore() {
     opts.onDeep(lastY < 0);
-    if (heroes.length && !(lastY < 0)) opts.bg.set(heroPhoto(heroes[hero]), true);
+    if (heroes.length && !(lastY < 0)) opts.bg.set(picOf(heroes[hero]), false);
   }
   return { zones, page, restore };
 }
