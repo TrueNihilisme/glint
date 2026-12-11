@@ -39,7 +39,9 @@ function firstAnswer(method, args) {
 }
 
 function mapSourceList(e, list) {
-  return (list || []).map((s) => ({ ext: e, id: s.id, name: s.name, url: s.url || '', note: s.note || '' }));
+  return (list || []).map((s) => ({
+    ext: e, id: s.id, name: s.name, url: s.url || '', note: s.note || '', torrent: !!s.torrent,
+  }));
 }
 
 function allSources(item, onUpdate) {
@@ -96,7 +98,9 @@ export function createTitle(root, item, deps) {
   let season = progress && progress.s || 1;
   let range = 0;
   let eps = [];
-  let sources = null;         // null — not loaded yet
+  let sources = null;         // null — not loaded yet (online balancers)
+  let torrents = [];          // torrent releases (TorrServer)
+  let lastTorrent = null;
   let src = load('src.' + item.id, 0);
   let voices = [];
   let voice = load('voice.' + item.id, null);
@@ -124,9 +128,14 @@ export function createTitle(root, item, deps) {
   }
   function srcInfoText() {
     const s = activeSource();
-    if (!s) return sources === null ? 'Пошук джерел…' : '';
+    if (!s) return sources === null ? 'Пошук джерел…' : (torrents.length ? 'Торенти: ' + torrents.length : '');
     const v = voice || (voices[0] || '');
     return s.name + (v ? ' · ' + v : '');
+  }
+  function torrGroupInner() {
+    if (!torrents.length) return '';
+    return '<span class="t-lbl">ТОРЕНТИ</span><span class="chip" data-kind="torr">' +
+      esc(String(torrents.length)) + '<i class="chip-v">▾</i></span>';
   }
   function watchLabel() {
     if (!isSeries()) return progress && progress.pos > 60000 ? 'Продовжити' : 'Дивитися';
@@ -205,6 +214,7 @@ export function createTitle(root, item, deps) {
       '</section>' +
       '<section class="t-bar" data-zone="tsrc">' +
         '<span class="t-grp"><span class="t-lbl">ДЖЕРЕЛО</span><span class="chip" data-kind="src">' + srcChipInner() + '</span></span>' +
+        '<span class="t-grp" data-grp="torr"' + (torrents.length ? '' : ' style="display:none"') + '>' + torrGroupInner() + '</span>' +
         (seasons.length ? '<span class="t-grp"><span class="t-lbl">СЕЗОН</span><span class="chip" data-kind="season">Сезон ' + season + '<i class="chip-v">▾</i></span></span>' : '') +
         (voices.length ? '<span class="t-grp"><span class="t-lbl">ПЕРЕКЛАД</span><span class="chip" data-kind="voice">' + esc(voice || voices[0]) + '<i class="chip-v">▾</i></span></span>' : '') +
         '<span class="t-grp" data-grp="range"' + (rs.length > 1 ? '' : ' style="display:none"') + '>' + rangeGroupInner(rs) + '</span>' +
@@ -337,11 +347,14 @@ export function createTitle(root, item, deps) {
       return;
     }
     let nextSeason = null;
+    let pickTorrent = null;
     if (kind === 'src') {
       src = picked.idx;
       save('src.' + item.id, src);
       voices = []; voice = null;
       qualities = []; quality = null;
+    } else if (kind === 'torr') {
+      pickTorrent = torrents[picked.idx] || null;
     } else if (kind === 'season') {
       nextSeason = picked.n;
       season = nextSeason;
@@ -359,7 +372,11 @@ export function createTitle(root, item, deps) {
     draw();
     deps.focus.set(zones, 'tsrc');
     deps.focus.focus('tsrc', chipIdx);
-    if (nextSeason != null) loadSeason(nextSeason);
+    if (pickTorrent) {
+      lastTorrent = pickTorrent;
+      const playEp = isSeries() ? (progress && progress.s === season ? progress.e : 1) : 0;
+      playSource(pickTorrent, isSeries() ? season : 0, playEp);
+    } else if (nextSeason != null) loadSeason(nextSeason);
   }
   function openPop(kind, chipIdx, chipEl) {
     let title = '';
@@ -375,6 +392,10 @@ export function createTitle(root, item, deps) {
         label: s.name + (s.note ? ' (' + s.note + ')' : ''),
         cur: idx === (src % sources.length),
       }));
+    } else if (kind === 'torr') {
+      if (!torrents.length) { deps.toast('Торентів не знайдено'); return; }
+      title = 'ТОРЕНТИ';
+      items = torrents.map((t, idx) => ({ idx, label: t.name, cur: t === lastTorrent }));
     } else if (kind === 'season') {
       const seasons = seriesSeasons();
       if (seasons.length < 2) { deps.toast('Лише 1 сезон'); return; }
@@ -408,7 +429,7 @@ export function createTitle(root, item, deps) {
     pop = { kind, chipIdx, title, items, scroll: items.length > POP_VISIBLE ? scroll : 0 };
 
     const el = document.createElement('div');
-    el.className = 't-pop';
+    el.className = 't-pop' + (kind === 'torr' ? ' t-pop-wide' : '');
     el.innerHTML = '<div class="t-pop-title">' + esc(title) + '</div>' +
       '<div class="t-pop-view"><div class="t-pop-list">' +
       items.map((x) => '<div class="t-pop-item' + (x.cur ? ' cur' : '') + '">' + esc(x.label) + '</div>').join('') +
@@ -443,19 +464,25 @@ export function createTitle(root, item, deps) {
   }
 
   // ── playing ──
-  function play(s, e) {
-    if (!sources || !sources.length) {
-      deps.toast(sources === null ? 'Джерела ще шукаються…' : 'Нема джерел: підключіть розширення з джерелами (Lampac)');
-      return;
-    }
+  function playSource(source, s, e) {
+    if (!source) return;
     curEp = e;
-    const source = activeSource();
-    deps.toast('Відкриваю: ' + source.name + (s ? ' · С' + s + ' Е' + e : ''));
-    Promise.resolve().then(() => source.ext.play(item, source.id, { season: s, episode: e, voice, quality, sourceUrl: source.url }, contextFor(source.ext)))
+    const shortName = source.torrent ? 'TorrServer' : source.name;
+    deps.toast('Відкриваю: ' + shortName + (s ? ' · С' + s + ' Е' + e : ''));
+    const useOpts = source.torrent
+      ? { season: s, episode: e, sourceUrl: source.url }
+      : { season: s, episode: e, voice, quality, sourceUrl: source.url };
+    Promise.resolve().then(() => source.ext.play(item, source.id, useOpts, contextFor(source.ext)))
       .then((r) => {
-        if (!r || !r.url) { deps.toast(source.name + ': нічого не знайшлось — спробуйте інше джерело'); return; }
-        if (r.voices && r.voices.length) { voices = r.voices; if (!voice || voices.indexOf(voice) < 0) voice = r.voice || voices[0]; }
-        if (r.qualities && r.qualities.length) { qualities = r.qualities; quality = r.quality || qualities[0].label; }
+        if (!r || !r.url) { deps.toast(shortName + ': нічого не знайшлось — спробуйте інше джерело'); return; }
+        const srcVoices = source.torrent ? [] : (r.voices && r.voices.length ? r.voices : voices);
+        const srcQualities = source.torrent ? [] : (r.qualities && r.qualities.length ? r.qualities : qualities);
+        let srcVoice = voice;
+        let srcQuality = quality;
+        if (!source.torrent) {
+          if (r.voices && r.voices.length) { voices = r.voices; if (!voice || voices.indexOf(voice) < 0) voice = r.voice || voices[0]; srcVoice = voice; }
+          if (r.qualities && r.qualities.length) { qualities = r.qualities; quality = r.quality || qualities[0].label; srcQuality = quality; }
+        }
         touch(item, deps.section);
         const start = s ? (progress && progress.s === s && progress.e === e ? progress.pos || 0 : 0) : (progress ? progress.pos || 0 : 0);
         const nx = s ? nextEpisode(s, e) : null;
@@ -463,19 +490,19 @@ export function createTitle(root, item, deps) {
           url: r.url,
           reserve: r.reserve || '',
           title: item.title,
-          sub: (s ? 'Сезон ' + s + ', серія ' + e + ' · ' : '') + source.name + (voice ? ' · ' + voice : ''),
+          sub: (s ? 'Сезон ' + s + ', серія ' + e + ' · ' : '') + shortName + (!source.torrent && srcVoice ? ' · ' + srcVoice : ''),
           start: start > 60000 ? start - 5000 : 0,
           next: nx ? (nx.s === s ? 'Серія ' + nx.e : 'Сезон ' + nx.s) : null,
-          qualities: qualities,
-          quality: quality,
-          voices: voices,
-          voice: voice,
+          qualities: srcQualities,
+          quality: srcQuality,
+          voices: srcVoices,
+          voice: srcVoice,
           subtitles: r.subtitles || [],
-          onQuality: (nextQ) => {
+          onQuality: source.torrent ? null : (nextQ) => {
             quality = nextQ;
             save('qual.' + item.id, quality);
           },
-          onVoice: (nextVoice) => {
+          onVoice: source.torrent ? null : (nextVoice) => {
             voice = nextVoice;
             save('voice.' + item.id, voice);
             return source.ext.play(item, source.id, { season: s, episode: e, voice: nextVoice, quality, sourceUrl: source.url }, contextFor(source.ext))
@@ -487,10 +514,26 @@ export function createTitle(root, item, deps) {
           },
         }).then((res) => {
           remember(s, e, res.next ? { pos: 1, dur: 1 } : res);
-          if (res.next && nx) play(nx.s, nx.e);
+          if (res.next && nx) playSource(source, nx.s, nx.e);
         });
       })
-      .catch((err) => { problem(source.name + ' play: ' + (err && err.message || err)); deps.toast(source.name + ': ' + (err && err.message || err)); });
+      .catch((err) => { problem(shortName + ' play: ' + (err && err.message || err)); deps.toast(shortName + ': ' + (err && err.message || err)); });
+  }
+  function play(s, e) {
+    if (!sources || !sources.length) {
+      if (torrents.length) {
+        const chips = $$('[data-zone="tsrc"] .chip', root);
+        const torrIdx = chips.findIndex((c) => c.getAttribute('data-kind') === 'torr');
+        if (torrIdx >= 0) {
+          deps.focus.focus('tsrc', torrIdx);
+          openPop('torr', torrIdx, chips[torrIdx]);
+          return;
+        }
+      }
+      deps.toast(sources === null ? 'Джерела ще шукаються…' : 'Нема джерел: підключіть розширення з джерелами (Lampac / TorrServer)');
+      return;
+    }
+    playSource(activeSource(), s, e);
   }
   function nextEpisode(s, e) {
     const seasons = seriesSeasons();
@@ -580,17 +623,25 @@ export function createTitle(root, item, deps) {
     }
     return allSources(item, (partial) => {
       if (!root.firstChild) return;
-      sources = partial || [];
+      const all = partial || [];
+      sources = all.filter((s) => !s.torrent);
+      torrents = all.filter((s) => !!s.torrent);
       if (src >= sources.length) src = 0;
       if (pop) return;
       const chip = $('[data-zone="tsrc"] .chip[data-kind="src"]', root);
       if (chip) chip.innerHTML = srcChipInner();
+      const torrGrp = $('[data-grp="torr"]', root);
+      if (torrGrp && !(torrGrp.querySelector && torrGrp.querySelector('.chip.focus'))) {
+        if (torrents.length) { torrGrp.innerHTML = torrGroupInner(); torrGrp.style.display = ''; }
+        else { torrGrp.innerHTML = ''; torrGrp.style.display = 'none'; }
+      }
       const si = $('.t-srcinfo', root);
       if (si) si.textContent = srcInfoText();
     });
   }).then((list) => {
     if (!list || !root.firstChild) return;
-    sources = list;
+    sources = list.filter((s) => !s.torrent);
+    torrents = list.filter((s) => !!s.torrent);
     if (src >= sources.length) src = 0;
     if (pop) return;
     const z = deps.focus.zone();
