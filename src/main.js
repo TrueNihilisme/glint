@@ -315,6 +315,7 @@ function openSearch() {
 
 // ── title page; a card with a stream (a TV channel) plays at once ──
 let titleOpen = false;
+let titleView = null;
 let beforeTitle = null;
 function openTitle(it) {
   if (it.stream) {
@@ -336,11 +337,12 @@ function openTitle(it) {
   tv.classList.add('ov');
   const root = $('#title');
   root.classList.add('on');
-  const t = createTitle(root, it, { focus, bg, toast, player, section: sectionFor(it, current) });
-  focus.set(t.zones, 'tbtn');
+  titleView = createTitle(root, it, { focus, bg, toast, player, section: sectionFor(it, current) });
+  focus.set(titleView.zones, 'tbtn');
 }
 function closeTitle() {
   titleOpen = false;
+  titleView = null;
   tv.classList.remove('ov');
   const root = $('#title');
   root.classList.remove('on');
@@ -379,7 +381,7 @@ function press(a) {
   if (a === 'enter') focus.enter();
   else if (a === 'back') {
     if (settingsOpen) settings.back();
-    else if (titleOpen) closeTitle();
+    else if (titleOpen) { if (!titleView || !titleView.back || !titleView.back()) closeTitle(); }
     else if (focus.zone() !== 'menu') {
       const k = menuEntries().findIndex((m) => m.key === current);
       focus.focus('menu', k >= 0 ? k : menuEntries().length);   // search results: back to the search icon

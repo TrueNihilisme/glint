@@ -60,7 +60,7 @@ async function playFlow(press, send, player) {
   });
   const st = () => player.state();
   press('enter');                       // hero → title page
-  for (let i = 0; i < 20 && !/Джерело:/.test(pick().source || ''); i++) await wait(1000);
+  for (let i = 0; i < 20 && !(pick().source && !/шукаю|нема/i.test(pick().source)); i++) await wait(1000);
   send('play: title page', pick());
   press('enter');                       // Play
   for (let i = 0; i < 20 && !(st() && st().dur > 0); i++) await wait(1000);

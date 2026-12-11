@@ -91,7 +91,7 @@
     }
 
     function parseQualities(ctx, m) {
-        var q = (m && m.quality) || {};
+        var q = (m && (m.quality || m.qualitys)) || {};
         var keys = Object.keys(q).sort(function (a, b) {
             return (parseInt(b, 10) || 0) - (parseInt(a, 10) || 0);
         });
@@ -101,6 +101,22 @@
             if (sp.url) list.push({ label: k, url: sp.url, reserve: sp.reserve });
         });
         return list;
+    }
+
+    function finishStream(ctx, sourceObj, subArr, subCallUrl, voices, voice, wantQuality) {
+        var picked = pickStream(ctx, sourceObj, wantQuality);
+        var baseSubs = normalizeSubs(ctx, subArr || []);
+        return loadExtraSubs(ctx, subCallUrl, baseSubs).then(function (subs) {
+            return {
+                url: picked.url,
+                reserve: picked.reserve,
+                qualities: picked.qualities,
+                quality: picked.quality,
+                voices: voices,
+                voice: voice,
+                subtitles: subs
+            };
+        });
     }
 
     function pickStream(ctx, m, wantQuality) {
@@ -289,19 +305,17 @@
                 var ep = data.filter(function (x) { return +x.e === opt.episode; })[0];
                 if (!ep) throw new Error('нема серії ' + opt.episode);
                 var active = voiceList.filter(function (x) { return x.active; })[0];
-                var pickedEp = pickStream(ctx, ep, opt.quality);
-                var epSubs = normalizeSubs(ctx, ep.subtitles || page.subtitles || []);
-                return loadExtraSubs(ctx, ep.subtitles_call || page.subtitles_call, epSubs).then(function (subs) {
-                    return {
-                        url: pickedEp.url,
-                        reserve: pickedEp.reserve,
-                        qualities: pickedEp.qualities,
-                        quality: pickedEp.quality,
-                        voices: voices,
-                        voice: active ? active.name : (opt.voice || voices[0] || ''),
-                        subtitles: subs
-                    };
-                });
+                var activeVoice = active ? active.name : (opt.voice || voices[0] || '');
+                if (ep.method === 'call' && ep.url) {
+                    return ctx.getJSON(authUrl(ctx, local(ctx, ep.url), true), 20000).then(function (r) {
+                        var mergedEp = {
+                            url: (r && r.url) || ep.url,
+                            quality: (r && (r.quality || r.qualitys)) || ep.quality || ep.qualitys
+                        };
+                        return finishStream(ctx, mergedEp, (r && r.subtitles) || ep.subtitles || page.subtitles, (r && r.subtitles_call) || ep.subtitles_call || page.subtitles_call, voices, activeVoice, opt.quality);
+                    });
+                }
+                return finishStream(ctx, ep, ep.subtitles || page.subtitles, ep.subtitles_call || page.subtitles_call, voices, activeVoice, opt.quality);
             }
             if (page.type === 'movie') {
                 var plays = data.filter(function (x) { return x.method === 'play' || x.method === 'call'; });
@@ -313,36 +327,12 @@
                     return ctx.getJSON(authUrl(ctx, local(ctx, m.url), true), 20000).then(function (r) {
                         var merged = {
                             url: (r && r.url) || m.url,
-                            quality: (r && r.quality) || m.quality
+                            quality: (r && (r.quality || r.qualitys)) || m.quality || m.qualitys
                         };
-                        var pickedCall = pickStream(ctx, merged, opt.quality);
-                        var callSubs = normalizeSubs(ctx, (r && r.subtitles) || m.subtitles || []);
-                        return loadExtraSubs(ctx, (r && r.subtitles_call) || m.subtitles_call, callSubs).then(function (subs) {
-                            return {
-                                url: pickedCall.url,
-                                reserve: pickedCall.reserve,
-                                qualities: pickedCall.qualities,
-                                quality: pickedCall.quality,
-                                voices: names,
-                                voice: mVoice,
-                                subtitles: subs
-                            };
-                        });
+                        return finishStream(ctx, merged, (r && r.subtitles) || m.subtitles, (r && r.subtitles_call) || m.subtitles_call, names, mVoice, opt.quality);
                     });
                 }
-                var pickedMov = pickStream(ctx, m, opt.quality);
-                var movSubs = normalizeSubs(ctx, m.subtitles || []);
-                return loadExtraSubs(ctx, m.subtitles_call, movSubs).then(function (subs) {
-                    return {
-                        url: pickedMov.url,
-                        reserve: pickedMov.reserve,
-                        qualities: pickedMov.qualities,
-                        quality: pickedMov.quality,
-                        voices: names,
-                        voice: mVoice,
-                        subtitles: subs
-                    };
-                });
+                return finishStream(ctx, m, m.subtitles, m.subtitles_call, names, mVoice, opt.quality);
             }
             return null;
         });

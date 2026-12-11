@@ -85,6 +85,18 @@
     function yearsAgo(n) { var d = new Date(); d.setFullYear(d.getFullYear() - n); return d.toISOString().slice(0, 10); }
     function daysAgo(n) { return new Date(Date.now() - n * 864e5).toISOString().slice(0, 10); }
 
+    function pickLogo(logos) {
+        if (!logos || !logos.length) return '';
+        function rankLang(l) { return l === 'uk' ? 0 : l === 'en' ? 1 : !l ? 2 : 3; }
+        function isSvg(p) { return /\.svg$/i.test(String(p || '')); }
+        var sorted = logos.filter(function (l) { return l && l.file_path; }).slice().sort(function (a, b) {
+            var ld = rankLang(a.iso_639_1) - rankLang(b.iso_639_1);
+            if (ld !== 0) return ld;
+            return (isSvg(a.file_path) ? 1 : 0) - (isSvg(b.file_path) ? 1 : 0);
+        });
+        return sorted[0] ? sorted[0].file_path : '';
+    }
+
     // an actor of the week: the first person in TMDB's weekly trends who is known for acting
     function actorRow(ctx, order) {
         return api(ctx, '/trending/person/week').then(function (d) {
@@ -191,16 +203,21 @@
                 return [pick('movie', 'Фільми'), pick('tv', 'Серіали')].filter(Boolean);
             });
         },
-        // the title page: description, genres, runtime, rating, cast, director / creators, seasons
+        // the title page: description, logo, genres, runtime, rating, cast, director / creators, seasons
         details: function (item, ctx) {
             if (!ready(ctx) || !item.tmdb) return Promise.resolve(null);
             var t = item.tmdb.type === 'tv' ? 'tv' : 'movie';
             var root = imgBase(ctx);
-            return api(ctx, '/' + t + '/' + item.tmdb.id, { append_to_response: 'credits,external_ids' }).then(function (d) {
+            return api(ctx, '/' + t + '/' + item.tmdb.id, {
+                append_to_response: 'credits,external_ids,images',
+                include_image_language: 'uk,en,null'
+            }).then(function (d) {
                 var crew = (d.credits && d.credits.crew) || [];
                 var director = t === 'movie'
                     ? crew.filter(function (c) { return c.job === 'Director'; }).map(function (c) { return c.name; })[0]
                     : (d.created_by || []).map(function (c) { return c.name; }).join(', ');
+                var logos = (d.images && d.images.logos) || [];
+                var logo = pickLogo(logos);
                 return {
                     desc: d.overview || '',
                     year: String(d.release_date || d.first_air_date || '').slice(0, 4),
@@ -213,6 +230,7 @@
                     imdb: (d.external_ids && d.external_ids.imdb_id) || d.imdb_id || '',
                     lang: d.original_language || '',
                     backdrop: d.backdrop_path ? root + 'w1280' + d.backdrop_path : '',
+                    logo: logo ? root + 'w500' + logo : '',
                     seasons: t === 'tv' ? (d.seasons || []).filter(function (s) { return s.season_number > 0; })
                         .map(function (s) { return { n: s.season_number, count: s.episode_count }; }) : null
                 };

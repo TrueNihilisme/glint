@@ -92,6 +92,102 @@ function fetchSubs(url) {
   });
 }
 
+function resolveUrl(rel, base) {
+  try { return new URL(rel, base).href; } catch (e) { /* fallback */ }
+  const r = String(rel || '');
+  const b = String(base || '');
+  if (/^https?:\/\//i.test(r)) return r;
+  if (r.indexOf('//') === 0) {
+    const proto = /^(https?:)/.exec(b);
+    return (proto ? proto[1] : 'https:') + r;
+  }
+  const m = /^(https?:\/\/[^\/]+)(\/.*)?$/.exec(b);
+  if (!m) return r;
+  if (r.charAt(0) === '/') return m[1] + r;
+  return m[1] + (m[2] || '/').replace(/[^\/]*$/, '') + r;
+}
+
+function hlsQualityLabel(height, bw) {
+  if (height >= 2100) return '2160p';
+  if (height >= 1000) return '1080p';
+  if (height >= 700) return '720p';
+  if (height >= 450) return '480p';
+  if (height >= 320) return '360p';
+  if (height > 0) return height + 'p';
+  return bw > 0 ? Math.round(bw / 1000) + 'k' : '';
+}
+
+function parseHlsVariants(text, baseUrl) {
+  const src = String(text || '');
+  if (src.indexOf('#EXT-X-STREAM-INF') < 0) return [];
+  const hasExtAudio = /#EXT-X-MEDIA:[^\n]*TYPE=AUDIO/i.test(src);
+  const lines = src.replace(/\r\n?/g, '\n').split('\n');
+  const byLabel = {};
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.indexOf('#EXT-X-STREAM-INF:') !== 0) continue;
+    let uri = '';
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = lines[j].trim();
+      if (!next) continue;
+      if (next.charAt(0) === '#') {
+        if (next.indexOf('#EXT-X-STREAM-INF:') === 0) break;
+        continue;
+      }
+      uri = next;
+      i = j;
+      break;
+    }
+    if (!uri) continue;
+    const bwM = /\bBANDWIDTH=(\d+)/i.exec(line) || /\bAVERAGE-BANDWIDTH=(\d+)/i.exec(line);
+    const resM = /\bRESOLUTION=(\d+)x(\d+)/i.exec(line);
+    const audioM = /\bAUDIO="([^"]+)"/i.exec(line);
+    const height = resM ? parseInt(resM[2], 10) : 0;
+    const bitrate = bwM ? parseInt(bwM[1], 10) : 0;
+    const label = hlsQualityLabel(height, bitrate);
+    if (!label) continue;
+    const item = {
+      label,
+      height,
+      bitrate,
+      url: resolveUrl(uri, baseUrl),
+      useAdaptive: hasExtAudio || !!audioM,
+    };
+    if (!byLabel[label] || bitrate > byLabel[label].bitrate) byLabel[label] = item;
+  }
+  const list = Object.keys(byLabel).map((k) => byLabel[k]);
+  if (list.length < 2) return list;
+  const asc = list.slice().sort((a, b) => a.bitrate - b.bitrate);
+  asc.forEach((v, idx) => {
+    if (!v.bitrate) { v.bitrateRange = ''; return; }
+    const prev = idx > 0 ? asc[idx - 1].bitrate : 0;
+    const next = idx < asc.length - 1 ? asc[idx + 1].bitrate : 0;
+    const lo = prev ? Math.floor((prev + v.bitrate) / 2) + 1 : Math.max(1, Math.floor(v.bitrate * 0.5));
+    const hi = next ? Math.floor((v.bitrate + next) / 2) : Math.ceil(v.bitrate * 1.5);
+    v.bitrateRange = lo + '~' + hi;
+  });
+  return list.sort((a, b) => (b.height - a.height) || (b.bitrate - a.bitrate));
+}
+
+function probeHlsQualities(url) {
+  if (!url || !/\.m3u8(\?|$|#)|m3u8/i.test(url)) return Promise.resolve([]);
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    x.open('GET', url, true);
+    x.timeout = 4000;
+    x.onload = () => {
+      if (x.status >= 200 && x.status < 300 && String(x.responseText || '').indexOf('#EXTM3U') >= 0) {
+        resolve(parseHlsVariants(x.responseText, url));
+      } else {
+        resolve([]);
+      }
+    };
+    x.onerror = () => resolve([]);
+    x.ontimeout = () => resolve([]);
+    x.send();
+  });
+}
+
 export function createPlayer(tv) {
   const box = document.createElement('div');
   box.className = 'player';
@@ -193,7 +289,10 @@ export function createPlayer(tv) {
     let items = [];
     if (kind === 'audio') items = t.audio;
     else if (kind === 'voice') items = active.voices.map((v) => ({ id: v, label: v, on: v === active.voice }));
-    else if (kind === 'quality') items = active.qualities.map((q) => ({ id: q.label, label: q.label, url: q.url, reserve: q.reserve, on: q.label === active.quality }));
+    else if (kind === 'quality') items = active.qualities.map((q) => ({
+      id: q.label, label: q.label, url: q.url, reserve: q.reserve || '',
+      bitrate: q.bitrate || 0, bitrateRange: q.bitrateRange || '', on: q.label === active.quality,
+    }));
     else {
       const ext = (active.extSubs || []).map((s, i) => ({ id: 'ext:' + i, label: s.label, extIdx: i, on: active.extSubIdx === i }));
       const off = !t.text.some((x) => x.on) && active.extSubIdx < 0;
@@ -224,7 +323,14 @@ export function createPlayer(tv) {
       active.engine.selectAudio(x.id);
     } else if (l.kind === 'quality') {
       if (x.url && x.label !== active.quality) {
-        active.reopen({ url: x.url, reserve: x.reserve, quality: x.label });
+        if (active.onQuality && x.label !== 'Авто') active.onQuality(x.label);
+        active.reopen({
+          url: x.url,
+          reserve: x.reserve || '',
+          quality: x.label,
+          bitrate: x.bitrate || 0,
+          bitrateRange: x.bitrateRange || '',
+        });
         return;
       }
     } else if (l.kind === 'voice') {
@@ -303,7 +409,7 @@ export function createPlayer(tv) {
   }
 
   // ── engines ──
-  function avplayEngine(url, start, onReady, onError) {
+  function avplayEngine(url, start, onReady, onError, adaptive) {
     const av = window.webapis.avplay;
     const obj = document.createElement('object');
     obj.type = 'application/avplayer';
@@ -315,6 +421,11 @@ export function createPlayer(tv) {
     let pending = null;
     av.open(url);
     av.setDisplayRect(0, 0, 1920, 1080);
+    if (adaptive && adaptive.bitrateRange && adaptive.bitrate) {
+      try {
+        av.setStreamingProperty('ADAPTIVE_INFO', 'BITRATES=' + adaptive.bitrateRange + '|STARTBITRATE=' + adaptive.bitrate);
+      } catch (e) { /* unsupported */ }
+    }
     av.setListener({
       onerror: (e) => onError('Помилка плеєра: ' + e),
       onstreamcompleted: () => onError(null, true),
@@ -400,7 +511,8 @@ export function createPlayer(tv) {
       if (!active) return null;
       return { ui: shown(), zone: active.zone, paused: active.paused, buttons: (active.btns || []).map((b) => b.act),
         pos: Math.round(active.engine.pos() / 1000), dur: Math.round(active.engine.dur() / 1000), tracks: active.engine.tracks(),
-        quality: active.quality || '', voice: active.voice || '', extSubs: (active.extSubs || []).length };
+        quality: active.quality || '', qualities: (active.qualities || []).map((q) => q.label),
+        voice: active.voice || '', extSubs: (active.extSubs || []).length };
     },
     play(opts) {
       return new Promise((resolve) => {
@@ -479,23 +591,46 @@ export function createPlayer(tv) {
           $('.p-sub', box).textContent = (tr.sub || '') + (audio && queue.length > 1 ? (tr.sub ? ' · ' : '') + (i + 1) + ' з ' + queue.length : '');
           $('.p-cover', box).style.backgroundImage = tr.cover ? 'url("' + String(tr.cover).replace(/["\\]/g, '') + '")' : '';
           msg('Завантаження…');
+          const adaptive = { bitrate: tr.bitrate || 0, bitrateRange: tr.bitrateRange || '' };
           const pos = overrideStart != null ? overrideStart : (tr.start || 0);
-          active.engine = (useAv ? avplayEngine : videoEngine)(tr.url, pos, onReady, onError);
+          active.engine = (useAv ? avplayEngine : videoEngine)(tr.url, pos, onReady, onError, adaptive);
           active.timer = setInterval(drawBar, 1000);
           drawButtons();
           drawBar();
+          if (!audio && (!active.qualities || active.qualities.length <= 1) && !tr.hlsProbed) {
+            tr.hlsProbed = true;
+            const curTrack = tr;
+            probeHlsQualities(tr.url).then((variants) => {
+              if (!active || active.tr !== curTrack || variants.length < 2) return;
+              const list = [{ label: 'Авто', url: curTrack.url, reserve: curTrack.reserve || '', bitrate: 0, bitrateRange: '' }]
+                .concat(variants.map((v) => ({
+                  label: v.label,
+                  url: (useAv && v.useAdaptive) ? curTrack.url : v.url,
+                  reserve: curTrack.url,
+                  bitrate: (useAv && v.useAdaptive) ? v.bitrate : 0,
+                  bitrateRange: (useAv && v.useAdaptive) ? v.bitrateRange : '',
+                })));
+              active.qualities = list;
+              curTrack.qualities = list;
+              if (!active.quality) { active.quality = 'Авто'; curTrack.quality = 'Авто'; }
+              drawButtons();
+            });
+          }
         }
         active = {
           paused: false, done: finish, audio, engine: null, zone: 'bar', btn: 1, list: null, scrub: null,
           next: audio ? null : opts.next || null, hideTimer: 0, subTimer: 0, extSubIdx: -1,
           qualities: [], quality: '', voices: [], voice: '', extSubs: [],
+          onQuality: audio ? null : opts.onQuality || null,
           onVoice: audio ? null : opts.onVoice || null,
           reopen(nextOpts) {
             const pos = active.engine ? active.engine.pos() : 0;
             const tr = active.tr;
             tr.url = nextOpts.url;
             tr.reserve = nextOpts.reserve || '';
-            if (nextOpts.qualities) tr.qualities = nextOpts.qualities;
+            tr.bitrate = nextOpts.bitrate || 0;
+            tr.bitrateRange = nextOpts.bitrateRange || '';
+            if (nextOpts.qualities) { tr.qualities = nextOpts.qualities; tr.hlsProbed = false; }
             if (nextOpts.quality != null) tr.quality = nextOpts.quality;
             if (nextOpts.voice != null) tr.voice = nextOpts.voice;
             if (nextOpts.subtitles) tr.subtitles = nextOpts.subtitles;
