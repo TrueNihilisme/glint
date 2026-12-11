@@ -13,6 +13,9 @@ function heroMeta(it) {
   return it.meta || [it.genre, it.year].filter(Boolean).join(' · ');
 }
 
+const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5l13 7.5-13 7.5z"/></svg>';
+const INFO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r="0.9" fill="currentColor" stroke="none"/></svg>';
+
 const FIRST = 3;   // rows built at once; the rest come while the remote is quiet
 
 export function createSection(root, data, opts) {
@@ -48,7 +51,7 @@ export function createSection(root, data, opts) {
     const body = $('.hero-body', page);
     if (!body.firstChild) {
       body.innerHTML = '<h1></h1><div class="meta"></div><div class="desc"></div>' +
-        '<div class="btns"><span class="btn">Дивитися</span><span class="btn round">ⓘ</span></div>';
+        '<div class="btns"><span class="btn">' + PLAY_ICON + 'Дивитися</span><span class="btn round">' + INFO_ICON + '</span></div>';
     }
     const h1 = $('h1', body);
     h1.textContent = it.title;

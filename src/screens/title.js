@@ -19,6 +19,9 @@ import { picOf } from '../../kit/color.js';
 // deps: { focus, bg, toast, player, section }
 
 const RANGE = 20;
+const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5l13 7.5-13 7.5z"/></svg>';
+const PLUS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+const CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l5 5 9-10"/></svg>';
 
 function firstAnswer(method, args) {
   const exts = extensions().filter((e) => typeof e[method] === 'function');
@@ -82,7 +85,7 @@ export function createTitle(root, item, deps) {
         '<h1' + (item.title.length > 22 ? ' class="long"' : '') + '>' + esc(item.title) + '</h1>' +
         '<div class="meta">' + esc(metaLine(item, d)) + '</div>' +
         '<div class="desc">' + esc((d && d.desc) || item.desc || (d ? '' : 'Завантаження…')) + '</div>' +
-        '<div class="btns"><span class="btn">' + esc(watchLabel()) + '</span><span class="btn round">' + (isFav(item.id) ? '✓' : '+') + '</span></div>' +
+        '<div class="btns"><span class="btn">' + PLAY_ICON + esc(watchLabel()) + '</span><span class="btn round">' + (isFav(item.id) ? CHECK_ICON : PLUS_ICON) + '</span></div>' +
       '</div>' +
       (d && ((d.cast && d.cast.length) || d.director) ? '<div class="t-side">' +
         (d.cast && d.cast.length ? '<p><span>У ролях</span><br>' + esc(d.cast.slice(0, 4).join(', ')) + '</p>' : '') +
@@ -120,7 +123,7 @@ export function createTitle(root, item, deps) {
     const list = rs[range] || [];
     track.innerHTML = list.length ? list.map((e) => {
       const watched = progress && (season < progress.s || (season === progress.s && e.n < progress.e));
-      return '<div class="card ep"><div class="thumb"><i class="pic" data-src="' + esc(e.still || '') + '"></i>' +
+      return '<div class="card ep"><div class="thumb"><i class="pic" data-src="' + esc(e.still || '') + '"></i><i class="ep-scrim"></i>' +
         (watched ? '<span class="check">✓</span>' : '') + '<span class="epnum">' + e.n + '</span></div>' +
         '<div class="cap"><b>' + esc(e.name || 'Серія ' + e.n) + '</b><span>' + esc(e.runtime ? e.runtime + ' хв' : '') + '</span></div></div>';
     }).join('') : '<div class="t-empty">' + (eps.length ? '' : 'Серії завантажуються…') + '</div>';

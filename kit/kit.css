@@ -1,88 +1,107 @@
 /* Glint kit — CSS for Chromium 56 (Samsung Tizen 4.0): the TV root, rows of cards, a toast, the on-screen keyboard,
-   the player. An app adds its own stylesheet after this one.
-   Not available there: grid, gap in flex, backdrop-filter, inset, aspect-ratio, min()/max()/clamp(),
+   the player. Palette: Pantone 2026 Alexandrite / Dragonfly (#0B1B20 / #1F5F6B) + Cloud Dancer (#F0EEE9) + Burnt Sienna (#E96D4E).
+   Not available on Chromium 56: grid, gap in flex, backdrop-filter, inset property, aspect-ratio, min()/max()/clamp(),
    #RRGGBBAA and space-separated rgb(). Animate only transform and opacity (see docs/CHROMIUM56.md). */
 
-html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #070c16; }
-#tv { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; color: #eef3fa;
-  font-family: Inter, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased;
-  -webkit-transform-origin: 0 0; transform-origin: 0 0; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b1b20; }
+#tv { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0b1b20; color: #f0eee9;
+  font-family: -apple-system, BlinkMacSystemFont, Inter, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased; -webkit-transform-origin: 0 0; transform-origin: 0 0; }
 
 /* rows: the focus pattern measured at ~49 fps on a Tizen 4 TV —
    pictures at card size, transform-only animation, the shadow is a separate layer that only fades */
-.row { position: relative; padding-left: 120px; padding-bottom: 56px; }
-.row h2 { margin: 0 0 24px; font-size: 32px; font-weight: 700; color: rgba(238,243,250,0.92); }
-.track { white-space: nowrap; transition: transform .4s cubic-bezier(.2,.8,.2,1); }
+.row { position: relative; padding-left: 120px; padding-bottom: 52px; }
+.row h2 { margin: 0 0 22px; font-size: 30px; font-weight: 700; letter-spacing: -0.01em; color: rgba(240,238,233,0.94); }
+.track { white-space: nowrap; -webkit-transition: -webkit-transform .4s cubic-bezier(.2,.8,.2,1); transition: transform .4s cubic-bezier(.2,.8,.2,1); }
 .row.live .track { will-change: transform; }   /* a 20-card track is ~8800 px wide: a layer only near the focus */
 .card { display: inline-block; vertical-align: top; width: 400px; margin-right: 40px; white-space: normal; }
-.thumb { position: relative; width: 400px; height: 225px; border-radius: 14px; background-size: 400px 225px; background-color: #1b2538;
-  transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+.thumb { position: relative; width: 400px; height: 225px; border-radius: 16px; background-size: 400px 225px; background-color: #12272e;
+  -webkit-transition: -webkit-transform .24s cubic-bezier(.2,.8,.2,1); transition: transform .24s cubic-bezier(.2,.8,.2,1); }
 /* layers only for rows near the focus (the app sets .live / .far on rows), nothing painted for rows far away */
 .row.live .thumb { will-change: transform; }
 .row.far { visibility: hidden; }
+.card.focus .thumb { -webkit-transform: scale(1.065); transform: scale(1.065); }
 /* no animated shadow: fading a 60-px blurred shadow in and out repaints the card every frame
    (self-test A/B: without it the row went from ~29 to ~38 fps); a small static one is painted once */
-.thumb:before { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 14px;
-  box-shadow: 0 10px 24px rgba(0,0,0,0.45); }
+.thumb:before { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 16px;
+  box-shadow: 0 12px 26px rgba(0,0,0,0.55); }
 /* the caption stays put: moving it with the card cost ~5 fps on the TV (self-test 2026-11-09) */
-.cap { margin-top: 30px; }
-.cap b { display: block; font-size: 24px; font-weight: 600; color: rgba(238,243,250,0.92); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cap span { display: block; margin-top: 4px; font-size: 21px; color: rgba(238,243,250,0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cap { margin-top: 22px; }
+.cap b { display: block; font-size: 24px; font-weight: 600; color: rgba(240,238,233,0.76); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cap span { display: block; margin-top: 4px; font-size: 20px; color: rgba(240,238,233,0.52); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.focus .cap b { color: #f0eee9; }
+.card.focus .cap span { color: rgba(240,238,233,0.78); }
 
 .toast { position: absolute; left: 0; bottom: 64px; width: 100%; text-align: center; z-index: 20; opacity: 0;
-  transform: translateY(20px); transition: opacity .3s ease, transform .3s ease; }
-.toast.on { opacity: 1; transform: translateY(0); }
-.toast span { display: inline-block; padding: 20px 34px; border-radius: 20px; background: rgba(22,32,52,0.96); font-size: 26px; font-weight: 600;
-  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.14), inset 0 1.5px 0 rgba(255,255,255,0.20), 0 12px 34px rgba(0,0,0,0.4); }
+  -webkit-transform: translateY(20px); transform: translateY(20px);
+  -webkit-transition: opacity .3s ease, -webkit-transform .3s ease; transition: opacity .3s ease, transform .3s ease; }
+.toast.on { opacity: 1; -webkit-transform: translateY(0); transform: translateY(0); }
+.toast span { display: inline-block; padding: 18px 34px; border-radius: 22px; font-size: 25px; font-weight: 600; color: #f0eee9;
+  background: linear-gradient(180deg, rgba(28,70,80,0.96) 0%, rgba(11,29,35,0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(202,238,240,0.34), inset 0 0 0 1px rgba(118,196,204,0.22), 0 16px 40px rgba(0,0,0,0.58); }
 
 /* poster cards (248×372) */
 .card.poster { width: 248px; }
 .card.poster .thumb { width: 248px; height: 372px; }
 
 /* picture: fades in over the dark placeholder once loaded */
-.pic { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 14px; background-size: cover; background-position: center;
+.pic { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 16px; background-size: cover; background-position: center;
   opacity: 0; transition: opacity .3s ease; }
 .pic.ready { opacity: 1; }
 
-/* glass: a static rim and sheen over the picture (no backdrop-filter on Chromium 56, and nothing here animates
-   except opacity, so it costs no frames); a little brighter on the focused card */
-.thumb:after { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 14px; opacity: 0.75;
-  -webkit-box-sizing: border-box; box-sizing: border-box; transition: opacity .25s ease;
-  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.22), inset 0 1.5px 0 rgba(255,255,255,0.45), inset 0 -1px 0 rgba(0,0,0,0.25);
-  background: linear-gradient(160deg, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.05) 26%, rgba(255,255,255,0) 48%, rgba(255,255,255,0) 78%, rgba(255,255,255,0.07) 100%); }
-/* focus: a cyan ring in the same static layer (only opacity animates; the ring itself is not animated) */
-.card.focus .thumb:after { opacity: 1; box-shadow: inset 0 0 0 4px #40e0ff, inset 0 1.5px 0 rgba(255,255,255,0.45), inset 0 -1px 0 rgba(0,0,0,0.25); }
+/* liquid glass: a static rim and sheen over the picture (no backdrop-filter on Chromium 56, and nothing here animates
+   except opacity, so it costs no frames); crisp Alexandrite sea-glass edge on the focused card */
+.thumb:after { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 16px; opacity: 0.72;
+  -webkit-box-sizing: border-box; box-sizing: border-box; transition: opacity .24s ease;
+  box-shadow: inset 0 1px 0 rgba(202,238,240,0.26), inset 0 0 0 1px rgba(118,196,204,0.16), inset 0 -1px 0 rgba(0,0,0,0.42);
+  background: linear-gradient(155deg, rgba(202,238,240,0.13) 0%, rgba(202,238,240,0.04) 24%, rgba(202,238,240,0) 46%, rgba(202,238,240,0) 80%, rgba(202,238,240,0.05) 100%); }
+/* focus: an Alexandrite ring in the same static layer (only opacity animates; the ring itself is not animated) */
+.card.focus .thumb:after { opacity: 1;
+  box-shadow: inset 0 0 0 4px #7fd0d6, inset 0 1.5px 0 rgba(202,238,240,0.8), inset 0 -1px 0 rgba(0,0,0,0.25); }
 
-/* text prompt with Glint's own on-screen keyboard (ui/input.js) */
-.ask { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 30; background: rgba(4,8,16,0.80); }
-.ask-card { position: absolute; left: 280px; top: 100px; width: 1360px; padding: 40px 50px 34px; border-radius: 30px; background: linear-gradient(to bottom, #1b2740, #10192c);
-  -webkit-box-sizing: border-box; box-sizing: border-box; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.14), inset 0 1.5px 0 rgba(255,255,255,0.20), 0 30px 80px rgba(0,0,0,0.5); }
-.ask-title { font-size: 32px; font-weight: 600; margin-bottom: 24px; }
-.kb-field { position: relative; height: 84px; line-height: 84px; padding: 0 26px; border-radius: 18px; background: rgba(0,0,0,0.30); color: #eef3fa; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.14);
+/* text prompt with Glint's own on-screen keyboard (kit/keyboard.js) */
+.ask { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 30; background: rgba(7,18,22,0.84); }
+.ask-card { position: absolute; left: 280px; top: 96px; width: 1360px; padding: 40px 50px 34px; border-radius: 32px;
+  background: linear-gradient(180deg, rgba(28,70,80,0.96) 0%, rgba(11,29,35,0.98) 100%);
+  -webkit-box-sizing: border-box; box-sizing: border-box;
+  box-shadow: inset 0 1.5px 0 rgba(202,238,240,0.34), inset 0 0 0 1px rgba(118,196,204,0.22), inset 0 -1px 0 rgba(0,0,0,0.5), 0 34px 90px rgba(0,0,0,0.68); }
+.ask-title { font-size: 32px; font-weight: 700; letter-spacing: -0.01em; color: #f0eee9; margin-bottom: 24px; }
+.kb-field { position: relative; height: 84px; line-height: 84px; padding: 0 28px; border-radius: 20px;
+  background: rgba(8,21,25,0.68); color: #f0eee9;
+  box-shadow: inset 0 0 0 1px rgba(118,196,204,0.22), inset 0 2px 6px rgba(0,0,0,0.35);
   font-size: 34px; white-space: nowrap; overflow: hidden; }
-.kb-caret { display: inline-block; width: 3px; height: 42px; margin-left: 2px; vertical-align: middle; background: #40e0ff;
+.kb-caret { display: inline-block; width: 3px; height: 40px; margin-left: 3px; vertical-align: middle; background: #7fd0d6;
   -webkit-animation: kbblink 1.1s steps(1) infinite; animation: kbblink 1.1s steps(1) infinite; }
 @-webkit-keyframes kbblink { 50% { opacity: 0; } }
 @keyframes kbblink { 50% { opacity: 0; } }
-.kb-ph { color: rgba(238,243,250,0.4); margin-left: 6px; }
+.kb-ph { color: rgba(240,238,233,0.42); margin-left: 6px; }
 .kb { margin-top: 28px; }
 .kb-row { height: 84px; margin-bottom: 12px; text-align: center; white-space: nowrap; }
 .kb-key { display: inline-block; width: 90px; height: 84px; line-height: 84px; margin: 0 5px; border-radius: 16px; vertical-align: top;
-  background: linear-gradient(to bottom, rgba(255,255,255,0.14), rgba(255,255,255,0.06)); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.14), inset 0 1.5px 0 rgba(255,255,255,0.20); font-size: 34px; color: #eef3fa; text-align: center;
+  background: linear-gradient(180deg, rgba(64,132,144,0.34) 0%, rgba(24,58,68,0.48) 100%);
+  box-shadow: inset 0 1px 0 rgba(202,238,240,0.24), inset 0 0 0 1px rgba(146,214,220,0.20), inset 0 -1px 0 rgba(0,0,0,0.35);
+  font-size: 34px; font-weight: 500; color: #f0eee9; text-align: center;
+  -webkit-transition: -webkit-transform .15s ease, background-color .15s ease, color .15s ease;
   transition: transform .15s ease, background-color .15s ease, color .15s ease; }
 .kb-key svg { vertical-align: middle; }
-.kb-key.focus { background: linear-gradient(to bottom, #8af1ff, #1fa8f0); color: #04263a; box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.6), 0 8px 22px rgba(31,168,240,0.35); transform: scale(1.1); }
+.kb-key.focus { background: linear-gradient(180deg, #f6f4ef 0%, #e4e0d6 100%); color: #0b1d22; font-weight: 700;
+  box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.88), 0 10px 24px rgba(0,0,0,0.45);
+  -webkit-transform: scale(1.09); transform: scale(1.09); }
 .kb-bksp, .kb-shift { width: 150px; }
-.kb-shift.on { background: rgba(64,224,255,0.30); box-shadow: inset 0 0 0 1.5px rgba(64,224,255,0.55); }
+.kb-shift.on { background: linear-gradient(180deg, rgba(52,138,150,0.52) 0%, rgba(31,95,107,0.64) 100%);
+  box-shadow: inset 0 1px 0 rgba(202,238,240,0.36), inset 0 0 0 1px rgba(146,214,220,0.44); }
 .kb-sym, .kb-abc { width: 150px; font-size: 28px; font-weight: 600; }
 .kb-lang { width: 200px; font-size: 28px; }
 .kb-lang b { margin-left: 12px; font-weight: 700; vertical-align: middle; }
 .kb-http, .kb-https { width: 230px; font-size: 30px; font-weight: 600; letter-spacing: 0.01em; }
 .kb-space { width: 560px; font-size: 28px; }
 .kb-clear { width: 200px; font-size: 28px; }
-.kb-done { width: 230px; font-size: 30px; font-weight: 700; background: linear-gradient(to bottom, #6ff0b8, #22c47f); color: #05301d; }
-.kb-done.focus { background: linear-gradient(to bottom, #a6f8d3, #3fd899); }
-.ask-hint { margin-top: 14px; font-size: 22px; color: rgba(238,243,250,0.55); text-align: center; }
+.kb-done { width: 230px; font-size: 30px; font-weight: 700; color: #f0eee9;
+  background: linear-gradient(180deg, #e96d4e 0%, #b84a30 100%);
+  box-shadow: inset 0 1px 0 rgba(255,228,218,0.45), inset 0 0 0 1px rgba(240,238,233,0.20); }
+.kb-done.focus { background: linear-gradient(180deg, #f6f4ef 0%, #e4e0d6 100%); color: #a83f26;
+  box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.9), 0 0 0 2px #e96d4e, 0 10px 28px rgba(233,109,78,0.40); }
+.ask-hint { margin-top: 16px; font-size: 22px; color: rgba(240,238,233,0.55); text-align: center; }
 
 /* player. AVPlay draws the video on a plane under the web page, so while it plays the page itself must be
    transparent: body.playing clears the backgrounds and hides everything but the player. */
@@ -93,49 +112,62 @@ body.playing #tv > * { visibility: hidden; }
 body.playing #tv > .player, body.playing #tv > .toast { visibility: visible; }
 .p-screen, .p-av, .p-video { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
 .p-video { background: #000; }
-.p-ui { position: absolute; left: 0; bottom: 0; width: 1920px; height: 460px; opacity: 0; transition: opacity .3s ease;
-  background: linear-gradient(to top, rgba(4,8,16,0.92) 0%, rgba(4,8,16,0.55) 55%, rgba(4,8,16,0) 100%); }
+.p-ui { position: absolute; left: 0; bottom: 0; width: 1920px; height: 470px; opacity: 0; transition: opacity .3s ease;
+  background: linear-gradient(to top, rgba(8,21,25,0.95) 0%, rgba(11,27,32,0.64) 55%, rgba(11,27,32,0) 100%); }
 .player.ui .p-ui { opacity: 1; }
-.p-title { position: absolute; left: 120px; bottom: 318px; font-size: 44px; font-weight: 800; letter-spacing: -0.01em; }
-.p-sub { position: absolute; left: 122px; bottom: 280px; font-size: 24px; color: rgba(238,243,250,0.7); }
+.p-title { position: absolute; left: 120px; bottom: 322px; font-size: 44px; font-weight: 800; letter-spacing: -0.015em; color: #f0eee9;
+  text-shadow: 0 2px 18px rgba(0,0,0,0.65); }
+.p-sub { position: absolute; left: 122px; bottom: 280px; font-size: 24px; color: rgba(240,238,233,0.70); }
 /* progress: the fill scales and the thumb moves (transform only, no layout); the thumb shows when the bar has the focus */
-.p-bar { position: absolute; left: 120px; bottom: 196px; width: 1680px; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.25);
-}
-.p-fill { position: absolute; left: 0; top: 0; width: 1680px; height: 8px; border-radius: 4px; background: linear-gradient(to right, #1f8cff, #40e0ff);
+.p-bar { position: absolute; left: 120px; bottom: 198px; width: 1680px; height: 6px; border-radius: 3px; background: rgba(202,238,240,0.22); }
+.p-fill { position: absolute; left: 0; top: 0; width: 1680px; height: 6px; border-radius: 3px;
+  background: linear-gradient(to right, #5bb8c0, #f0eee9);
   -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scaleX(0); transform: scaleX(0); }
-.p-thumb { position: absolute; left: -11px; top: -7px; width: 22px; height: 22px; border-radius: 11px; background: #fff; opacity: 0;
-  transition: opacity .2s ease; box-shadow: 0 0 0 5px rgba(64,224,255,0.35), 0 2px 8px rgba(0,0,0,0.5); }
+.player.scrubbing .p-fill { background: linear-gradient(to right, #d4583b, #f08062); }
+.p-thumb { position: absolute; left: -10px; top: -7px; width: 20px; height: 20px; border-radius: 10px; background: #f0eee9; opacity: 0;
+  transition: opacity .2s ease; box-shadow: 0 0 0 5px rgba(127,208,214,0.34), 0 2px 10px rgba(0,0,0,0.65); }
 .player.on-bar .p-thumb { opacity: 1; }
-.p-at { position: absolute; left: -60px; bottom: 34px; width: 142px; text-align: center; font-size: 28px; font-weight: 700; color: #fff;
-  text-shadow: 0 2px 10px rgba(0,0,0,0.8); }
-.p-pos { position: absolute; left: 120px; bottom: 148px; font-size: 24px; color: rgba(238,243,250,0.85); }
-.p-left { position: absolute; right: 120px; bottom: 148px; font-size: 24px; color: rgba(238,243,250,0.85); }
-.player.scrubbing .p-pos { color: #fff; font-weight: 700; }
+.player.scrubbing .p-thumb { box-shadow: 0 0 0 6px rgba(233,109,78,0.48), 0 2px 10px rgba(0,0,0,0.65); }
+.p-at { position: absolute; left: -56px; bottom: 32px; width: 132px; padding: 6px 0; border-radius: 12px;
+  text-align: center; font-size: 26px; font-weight: 700; color: #f0eee9;
+  background: linear-gradient(180deg, rgba(28,70,80,0.96) 0%, rgba(11,29,35,0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(202,238,240,0.34), inset 0 0 0 1px rgba(118,196,204,0.22), 0 8px 24px rgba(0,0,0,0.55); }
+.p-at:empty { display: none; }
+.p-pos { position: absolute; left: 120px; bottom: 148px; font-size: 24px; color: rgba(240,238,233,0.84); }
+.p-left { position: absolute; right: 120px; bottom: 148px; font-size: 24px; color: rgba(240,238,233,0.84); }
+.player.scrubbing .p-pos { color: #f0eee9; font-weight: 700; }
 /* buttons: transport in the middle, tracks / next episode on the right */
 .p-btns { position: absolute; left: 120px; bottom: 44px; width: 1680px; height: 80px; text-align: center; white-space: nowrap; }
 .p-btn { display: inline-block; width: 80px; height: 80px; line-height: 80px; margin: 0 10px; border-radius: 40px; vertical-align: top;
-  background: linear-gradient(to bottom, rgba(255,255,255,0.14), rgba(255,255,255,0.06)); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.14), inset 0 1.5px 0 rgba(255,255,255,0.20); color: #eef3fa; text-align: center; transition: transform .15s ease, background-color .15s ease, color .15s ease; }
+  background: linear-gradient(180deg, rgba(44,104,116,0.74) 0%, rgba(20,56,66,0.84) 55%, rgba(11,31,37,0.92) 100%);
+  box-shadow: inset 0 1px 0 rgba(202,238,240,0.40), inset 0 0 0 1px rgba(118,196,204,0.26), inset 0 -1px 0 rgba(0,0,0,0.48), 0 14px 34px rgba(0,0,0,0.50);
+  color: #f0eee9; text-align: center;
+  -webkit-transition: -webkit-transform .16s ease, background-color .16s ease, color .16s ease;
+  transition: transform .16s ease, background-color .16s ease, color .16s ease; }
 .p-btn svg { vertical-align: middle; }
-.p-btn.text { width: auto; padding: 0 34px; font-size: 26px; font-weight: 600; }
+.p-btn.text { width: auto; padding: 0 34px; font-size: 25px; font-weight: 600; }
 .p-btn.right { position: relative; }
-.p-btn.focus { background: linear-gradient(to bottom, #8af1ff, #1fa8f0); color: #04263a; box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.6), 0 8px 22px rgba(31,168,240,0.35); -webkit-transform: scale(1.1); transform: scale(1.1); }
+.p-btn.focus { background: linear-gradient(180deg, #f6f4ef 0%, #e4e0d6 100%); color: #0b1d22;
+  box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.88), 0 12px 30px rgba(0,0,0,0.52);
+  -webkit-transform: scale(1.09); transform: scale(1.09); }
 /* track list over the buttons */
-.p-list { display: none; position: absolute; right: 120px; bottom: 150px; min-width: 420px; padding: 18px 0; border-radius: 22px;
-  background: rgba(22,32,52,0.97); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.14), inset 0 1.5px 0 rgba(255,255,255,0.20), 0 20px 60px rgba(0,0,0,0.6); }
+.p-list { display: none; position: absolute; right: 120px; bottom: 150px; min-width: 430px; padding: 14px 0; border-radius: 26px;
+  background: linear-gradient(180deg, rgba(28,70,80,0.96) 0%, rgba(11,29,35,0.98) 100%);
+  box-shadow: inset 0 1.5px 0 rgba(202,238,240,0.34), inset 0 0 0 1px rgba(118,196,204,0.22), 0 24px 64px rgba(0,0,0,0.68); }
 .p-list.on { display: block; }
-.p-list-title { padding: 6px 30px 14px; font-size: 22px; color: rgba(238,243,250,0.6); }
-.p-item { height: 64px; line-height: 64px; padding: 0 30px; font-size: 28px; white-space: nowrap; }
-.p-item.focus { background: linear-gradient(to bottom, #8af1ff, #1fa8f0); color: #04263a; }
+.p-list-title { padding: 8px 30px 14px; font-size: 22px; font-weight: 600; color: rgba(240,238,233,0.58); }
+.p-item { height: 64px; line-height: 64px; margin: 0 10px; padding: 0 22px; border-radius: 16px; font-size: 27px; color: rgba(240,238,233,0.9); white-space: nowrap; }
+.p-item.focus { background: linear-gradient(180deg, #f6f4ef 0%, #e4e0d6 100%); color: #0b1d22; font-weight: 600; }
 /* subtitles drawn by the app (AVPlay hands over the text) */
 .p-subs { position: absolute; left: 0; bottom: 120px; width: 1920px; text-align: center; pointer-events: none; }
 .player.ui .p-subs { bottom: 490px; }
-.p-subs span { display: inline-block; max-width: 1500px; padding: 6px 18px; border-radius: 10px; font-size: 44px; line-height: 1.3;
-  color: #fff; background: rgba(0,0,0,0.55); white-space: pre-line; }
+.p-subs span { display: inline-block; max-width: 1500px; padding: 8px 20px; border-radius: 12px; font-size: 44px; line-height: 1.3;
+  color: #f0eee9; background: rgba(11,27,32,0.72); white-space: pre-line; }
 .p-subs span:empty { display: none; }
-.p-msg { position: absolute; left: 0; top: 500px; width: 1920px; text-align: center; font-size: 30px; color: rgba(238,243,250,0.9); }
+.p-msg { position: absolute; left: 0; top: 500px; width: 1920px; text-align: center; font-size: 30px; color: rgba(240,238,233,0.9); }
 
 /* channel cards: a logo on a dark plate instead of a picture */
-.card.channel .thumb { background-color: #1d2a44; }
+.card.channel .thumb { background-color: #152e37; }
 .card.channel .pic { background-size: 62% auto; background-repeat: no-repeat; }
 
 /* square cards (albums) */
@@ -143,8 +175,9 @@ body.playing #tv > .player, body.playing #tv > .toast { visibility: visible; }
 .card.square .thumb { width: 260px; height: 260px; }
 
 /* music in the player: a dark screen with the cover, the controls always shown */
-.player.audio { background: #070c16; }
-.p-cover { display: none; position: absolute; left: 120px; top: 150px; width: 560px; height: 560px; border-radius: 24px;
-  background-size: cover; background-position: center; background-color: #1b2538; box-shadow: 0 30px 80px rgba(0,0,0,0.6); }
+.player.audio { background: #0b1b20; }
+.p-cover { display: none; position: absolute; left: 120px; top: 150px; width: 560px; height: 560px; border-radius: 26px;
+  background-size: cover; background-position: center; background-color: #12272e;
+  box-shadow: inset 0 1px 0 rgba(202,238,240,0.24), 0 32px 84px rgba(0,0,0,0.68); }
 .player.audio .p-cover { display: block; }
 .player.audio .p-ui { opacity: 1; background: none; }

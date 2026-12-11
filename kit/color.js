@@ -75,8 +75,8 @@ function tone(r, g, b) {
     else h = (r - g) / dd + 4;
     h /= 6;
   }
-  s = Math.min(0.62, Math.max(s ? 0.28 : 0, s));
-  return hsl(h, s, 0.24);
+  s = Math.min(0.42, Math.max(s ? 0.16 : 0, s));
+  return hsl(h, s, 0.14);
 }
 
 function hsl(h, s, l) {
