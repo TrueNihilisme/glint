@@ -49,20 +49,26 @@
         });
     }
 
-    function item(it, type, style, imgRoot) {
+    var CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+
+    function item(it, type, style, imgRoot, isAnime) {
         var date = it.release_date || it.first_air_date || '';
         var g = genres && genres[type] && (it.genre_ids || []).map(function (id) { return genres[type][id]; }).filter(Boolean)[0];
         var root = imgRoot || IMG;
-        return {
+        var out = {
             id: type + it.id,
             title: it.title || it.name || '',
             year: date.slice(0, 4),
             genre: g ? g.charAt(0).toUpperCase() + g.slice(1) : '',
+            rating: it.vote_average || 0,
+            lang: it.original_language || '',
             desc: it.overview || '',
             card: style === 'poster' ? root + 'w342' + it.poster_path : root + 'w300' + it.backdrop_path,
             backdrop: it.backdrop_path ? root + 'w1280' + it.backdrop_path : '',
             tmdb: { id: it.id, type: type }
         };
+        if (isAnime) out.anime = true;
+        return out;
     }
 
     // one row: a TMDB list → Glint row; items without the picture this style needs are dropped
@@ -71,13 +77,14 @@
         return api(ctx, spec.path, spec.params || {}).then(function (d) {
             var list = (d.results || d.cast || []).filter(function (it) {
                 if (spec.noAnime && it.original_language === 'ja') return false;
+                if (spec.translated && CJK_RE.test(it.title || it.name || '')) return false;
                 return spec.style === 'poster' ? !!it.poster_path : !!it.backdrop_path;
             });
             if (spec.sort) list.sort(spec.sort);
             if (list.length < 5) return null;
             return {
                 title: spec.title, style: spec.style, order: spec.order,
-                items: list.slice(0, 20).map(function (it) { return item(it, spec.type, spec.style, root); })
+                items: list.slice(0, 20).map(function (it) { return item(it, spec.type, spec.style, root, !!spec.isAnime); })
             };
         }).catch(function () { return null; });
     }
@@ -156,16 +163,22 @@
                 Object.keys(extra || {}).forEach(function (k) { p[k] = extra[k]; });
                 return p;
             };
+            var arow = function (spec) {
+                spec.translated = true;
+                spec.isAnime = true;
+                return row(ctx, spec);
+            };
             return [
-                row(ctx, { title: 'Нові сезони', type: 'tv', style: 'wide', order: 30, path: '/discover/tv', params: ja({ 'air_date.gte': daysAgo(30) }) }),
-                row(ctx, { title: 'Найкраще аніме', type: 'tv', style: 'poster', order: 35, path: '/discover/tv',
+                arow({ title: 'Нові сезони', type: 'tv', style: 'wide', order: 30, path: '/discover/tv',
+                    params: ja({ 'air_date.gte': daysAgo(45), 'vote_count.gte': 10 }) }),
+                arow({ title: 'Найкраще аніме', type: 'tv', style: 'poster', order: 35, path: '/discover/tv',
                     params: ja({ sort_by: 'vote_average.desc', 'vote_count.gte': 300 }) }),
-                row(ctx, { title: 'Аніме-фільми', type: 'movie', style: 'wide', order: 40, path: '/discover/movie', params: ja() }),
-                row(ctx, { title: 'Фентезі й фантастика', type: 'tv', style: 'poster', order: 45, path: '/discover/tv', params: ja({ with_genres: '16,10765' }) }),
-                row(ctx, { title: 'Комедії', type: 'tv', style: 'wide', order: 50, path: '/discover/tv', params: ja({ with_genres: '16,35' }) }),
-                row(ctx, { title: 'Детективи й містика', type: 'tv', style: 'poster', order: 55, path: '/discover/tv', params: ja({ with_genres: '16,9648' }) }),
-                row(ctx, { title: 'Драма', type: 'tv', style: 'wide', order: 60, path: '/discover/tv', params: ja({ with_genres: '16,18' }) }),
-                row(ctx, { title: 'Studio Ghibli', type: 'movie', style: 'poster', order: 65, path: '/discover/movie',
+                arow({ title: 'Аніме-фільми', type: 'movie', style: 'wide', order: 40, path: '/discover/movie', params: ja() }),
+                arow({ title: 'Фентезі й фантастика', type: 'tv', style: 'poster', order: 45, path: '/discover/tv', params: ja({ with_genres: '16,10765' }) }),
+                arow({ title: 'Комедії', type: 'tv', style: 'wide', order: 50, path: '/discover/tv', params: ja({ with_genres: '16,35' }) }),
+                arow({ title: 'Детективи й містика', type: 'tv', style: 'poster', order: 55, path: '/discover/tv', params: ja({ with_genres: '16,9648' }) }),
+                arow({ title: 'Драма', type: 'tv', style: 'wide', order: 60, path: '/discover/tv', params: ja({ with_genres: '16,18' }) }),
+                arow({ title: 'Studio Ghibli', type: 'movie', style: 'poster', order: 65, path: '/discover/movie',
                     params: { with_companies: 10342, sort_by: 'popularity.desc' } })
             ];
         }

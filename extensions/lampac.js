@@ -64,6 +64,7 @@
             title: item.title || '', original_title: item.original || '', original_language: item.lang || '',
             year: item.year || '', source: 'tmdb', serial: serial, rjson: 'true'
         };
+        if (item.anime || item.lang === 'ja' || item.lang === 'zh') p.anime = 1;
         return Object.keys(p).map(function (k) { return k + '=' + encodeURIComponent(p[k]); }).join('&');
     }
 
