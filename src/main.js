@@ -5,7 +5,7 @@ import { createSettings } from './screens/settings.js';
 import { createTitle } from './screens/title.js';
 import { createPlayer } from '../kit/player.js';
 import { ask, askKey } from '../kit/keyboard.js';
-import { libraryRows, sectionFor } from './library.js';
+import { libraryRows, sectionFor, mergeSync } from './library.js';
 import { register, loadExtensions, extensions, contextFor, applyPreset, setToast, problem, debugInfo } from './ext/registry.js';
 import { load } from './store.js';
 import { demoSection } from './data/stub.js';
@@ -408,6 +408,20 @@ loadExtensions().then(() => {
   drawMenu();
   const first = menuEntries()[0];
   if (first) openEntry(first.key);
+  const withSync = extensions().filter((e) => typeof e.syncLoad === 'function');
+  if (withSync.length) {
+    Promise.all(withSync.map((e) => Promise.resolve().then(() => e.syncLoad(contextFor(e))).catch(() => null)))
+      .then((results) => {
+        let changed = false;
+        results.forEach((d) => { if (mergeSync(d)) changed = true; });
+        if (changed && !settingsOpen && !titleOpen && current && current !== 'search') {
+          reopenFocus = focus.zone() || 'menu';
+          const k = current;
+          current = null;
+          openEntry(k);
+        }
+      });
+  }
   if (GLINT_SELFTEST) {
     window.GlintPlayer = player;   // self-test builds only: lets a test page open the player directly
     setTimeout(() => selftest(GLINT_SELFTEST, press, GLINT_SELFTEST_MODE, { player }), 1500);

@@ -18,11 +18,19 @@
     var cache = {};
 
     function viaMcp(ctx) { return String(ctx.get('mcp') || '').replace(/\/+$/, ''); }
+    function viaLampac(ctx) { return String(ctx.get('lampac') || '').replace(/\/+$/, ''); }
     function ready(ctx) { return !!(viaMcp(ctx) || ctx.get('key')); }
+    function imgBase(ctx) {
+        var lp = viaMcp(ctx) ? '' : viaLampac(ctx);
+        return lp ? (lp + '/tmdb/img/t/p/') : IMG;
+    }
 
     function api(ctx, path, params) {
         var mcp = viaMcp(ctx);
-        var base = mcp ? mcp + '/api/tmdb' : String(ctx.get('base') || 'https://api.themoviedb.org/3').replace(/\/+$/, '');
+        var lp = mcp ? '' : viaLampac(ctx);
+        var base = mcp ? (mcp + '/api/tmdb')
+            : lp ? (lp + '/tmdb/api/3')
+            : String(ctx.get('base') || 'https://api.themoviedb.org/3').replace(/\/+$/, '');
         var q = ['language=' + encodeURIComponent(ctx.get('lang') || 'uk-UA')];
         if (!mcp) q.push('api_key=' + encodeURIComponent(ctx.get('key') || ''));
         Object.keys(params || {}).forEach(function (k) { q.push(k + '=' + encodeURIComponent(params[k])); });
@@ -41,23 +49,25 @@
         });
     }
 
-    function item(it, type, style) {
+    function item(it, type, style, imgRoot) {
         var date = it.release_date || it.first_air_date || '';
         var g = genres && genres[type] && (it.genre_ids || []).map(function (id) { return genres[type][id]; }).filter(Boolean)[0];
+        var root = imgRoot || IMG;
         return {
             id: type + it.id,
             title: it.title || it.name || '',
             year: date.slice(0, 4),
             genre: g ? g.charAt(0).toUpperCase() + g.slice(1) : '',
             desc: it.overview || '',
-            card: style === 'poster' ? IMG + 'w342' + it.poster_path : IMG + 'w300' + it.backdrop_path,
-            backdrop: it.backdrop_path ? IMG + 'w1280' + it.backdrop_path : '',
+            card: style === 'poster' ? root + 'w342' + it.poster_path : root + 'w300' + it.backdrop_path,
+            backdrop: it.backdrop_path ? root + 'w1280' + it.backdrop_path : '',
             tmdb: { id: it.id, type: type }
         };
     }
 
     // one row: a TMDB list → Glint row; items without the picture this style needs are dropped
     function row(ctx, spec) {
+        var root = imgBase(ctx);
         return api(ctx, spec.path, spec.params || {}).then(function (d) {
             var list = (d.results || d.cast || []).filter(function (it) {
                 if (spec.noAnime && it.original_language === 'ja') return false;
@@ -67,7 +77,7 @@
             if (list.length < 5) return null;
             return {
                 title: spec.title, style: spec.style, order: spec.order,
-                items: list.slice(0, 20).map(function (it) { return item(it, spec.type, spec.style); })
+                items: list.slice(0, 20).map(function (it) { return item(it, spec.type, spec.style, root); })
             };
         }).catch(function () { return null; });
     }
@@ -155,6 +165,7 @@
         version: '0.1.0',
         settings: [
             { key: 'mcp', title: 'Адреса lampac-mcp (ключ лишається на сервері)', type: 'text', placeholder: 'http://<host>:8787' },
+            { key: 'lampac', title: 'Або адреса Lampac (TmdbProxy)', type: 'text', placeholder: 'http://<host>:9118' },
             { key: 'key', title: 'Або свій ключ TMDB (API v3)', type: 'text', placeholder: '32 символи з themoviedb.org' },
             { key: 'lang', title: 'Мова', type: 'text', default: 'uk-UA', placeholder: 'uk-UA' },
             { key: 'base', title: 'Адреса API', type: 'text', placeholder: 'https://api.themoviedb.org/3' }
@@ -168,13 +179,14 @@
         // search: films and series in two rows
         search: function (query, ctx) {
             if (!ready(ctx)) return Promise.resolve([]);
+            var root = imgBase(ctx);
             return loadGenres(ctx).catch(function () { return null; }).then(function () {
                 return api(ctx, '/search/multi', { query: query, include_adult: 'false' });
             }).then(function (d) {
                 var res = d.results || [];
                 function pick(type, title) {
                     var list = res.filter(function (x) { return x.media_type === type && x.poster_path; });
-                    return list.length ? { title: title, style: 'poster', items: list.map(function (x) { return item(x, type, 'poster'); }) } : null;
+                    return list.length ? { title: title, style: 'poster', items: list.map(function (x) { return item(x, type, 'poster', root); }) } : null;
                 }
                 return [pick('movie', 'Фільми'), pick('tv', 'Серіали')].filter(Boolean);
             });
@@ -183,6 +195,7 @@
         details: function (item, ctx) {
             if (!ready(ctx) || !item.tmdb) return Promise.resolve(null);
             var t = item.tmdb.type === 'tv' ? 'tv' : 'movie';
+            var root = imgBase(ctx);
             return api(ctx, '/' + t + '/' + item.tmdb.id, { append_to_response: 'credits,external_ids' }).then(function (d) {
                 var crew = (d.credits && d.credits.crew) || [];
                 var director = t === 'movie'
@@ -199,7 +212,7 @@
                     original: d.original_title || d.original_name || '',
                     imdb: (d.external_ids && d.external_ids.imdb_id) || d.imdb_id || '',
                     lang: d.original_language || '',
-                    backdrop: d.backdrop_path ? IMG + 'w1280' + d.backdrop_path : '',
+                    backdrop: d.backdrop_path ? root + 'w1280' + d.backdrop_path : '',
                     seasons: t === 'tv' ? (d.seasons || []).filter(function (s) { return s.season_number > 0; })
                         .map(function (s) { return { n: s.season_number, count: s.episode_count }; }) : null
                 };
@@ -207,9 +220,10 @@
         },
         episodes: function (item, season, ctx) {
             if (!ready(ctx) || !item.tmdb || item.tmdb.type !== 'tv') return Promise.resolve(null);
+            var root = imgBase(ctx);
             return api(ctx, '/tv/' + item.tmdb.id + '/season/' + season).then(function (d) {
                 return (d.episodes || []).map(function (e) {
-                    return { n: e.episode_number, name: e.name, runtime: e.runtime, still: e.still_path ? IMG + 'w300' + e.still_path : '' };
+                    return { n: e.episode_number, name: e.name, runtime: e.runtime, still: e.still_path ? root + 'w300' + e.still_path : '' };
                 });
             });
         }

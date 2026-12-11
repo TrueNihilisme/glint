@@ -3,14 +3,15 @@ import { $, $$, esc } from './util.js';
 // Full-screen player. On the TV: AVPlay (measured: HLS starts in ~1.5 s from the widget's files).
 // Elsewhere: <video> (a desktop Chrome plays mp4, not HLS — enough for development).
 //
-// play({ url, title, sub, start, next })  → Promise<{ pos, dur, next? }> when the player closes (milliseconds);
+// play({ url, reserve?, title, sub, start, next, qualities?, quality?, voices?, voice?, subtitles?, onVoice? })
+//   → Promise<{ pos, dur, next? }> when the player closes (milliseconds)
 //   next: a label for the «next episode» button; pressing it closes the player with next: true
 // play({ queue: [{ url, title, sub, cover }], index }) — music: tracks one after another, the cover on screen
 //
 // Controls, as on Apple TV: a panel at the bottom with the title, a progress bar and buttons. Any key shows it,
 // it hides after 4 s (stays while paused). With the panel hidden: OK — pause, ← → — 10 s back / forward.
 // On the bar ← → scrub, the step grows while the key is pressed again and again (10 s → 30 s → 1 min) and the
-// jump happens once the remote rests; ↓ — the buttons (⏪ ⏯ ⏩, audio, subtitles, next episode).
+// jump happens once the remote rests; ↓ — the buttons (⏪ ⏯ ⏩, audio/voice, quality, subtitles, next episode).
 // Remote media keys (play/pause, rewind, fast-forward, stop) work at any time.
 
 const STEP = 10000;
@@ -48,6 +49,49 @@ function trackLabel(info, i, kind) {
   return (name || (kind === 'TEXT' ? 'Субтитри ' : 'Доріжка ') + (i + 1)) + extra;
 }
 
+// Parse WebVTT / SRT timestamps (HH:MM:SS.mmm, HH:MM:SS,mmm, or MM:SS.mmm) into milliseconds
+function parseTime(s) {
+  const m = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/.exec(String(s || ''));
+  if (!m) return -1;
+  const h = parseInt(m[1] || '0', 10);
+  const min = parseInt(m[2], 10);
+  const sec = parseInt(m[3], 10);
+  const ms = parseInt((m[4] + '00').slice(0, 3), 10);
+  return ((h * 3600) + (min * 60) + sec) * 1000 + ms;
+}
+
+function parseSubs(text) {
+  const cues = [];
+  const blocks = String(text || '').replace(/\r\n?/g, '\n').split(/\n\s*\n/);
+  blocks.forEach((b) => {
+    const lines = b.split('\n').filter((l) => l.trim() !== '');
+    const ti = lines.findIndex((l) => l.indexOf('-->') >= 0);
+    if (ti < 0) return;
+    const parts = lines[ti].split('-->');
+    const start = parseTime(parts[0]);
+    const end = parseTime(parts[1]);
+    if (start < 0 || end < 0) return;
+    const txt = lines.slice(ti + 1).join('\n').replace(/\{\\[^}]*\}/g, '').replace(/<[^>]*>/g, '').trim();
+    if (txt) cues.push({ start, end, text: txt });
+  });
+  return cues;
+}
+
+function fetchSubs(url) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('GET', url, true);
+    x.timeout = 8000;
+    x.onload = () => {
+      if (x.status >= 200 && x.status < 300) resolve(parseSubs(x.responseText));
+      else reject(new Error('HTTP ' + x.status));
+    };
+    x.onerror = () => reject(new Error('network'));
+    x.ontimeout = () => reject(new Error('timeout'));
+    x.send();
+  });
+}
+
 export function createPlayer(tv) {
   const box = document.createElement('div');
   box.className = 'player';
@@ -58,10 +102,10 @@ export function createPlayer(tv) {
     '<div class="p-msg"></div>';
   tv.appendChild(box);
 
-  // { engine, done, audio, paused, timer, hideTimer, zone: 'bar'|'btns', btn, list, scrub, next, step }
   let active = null;
 
   function msg(text) { $('.p-msg', box).textContent = text || ''; }
+  function setSubText(text) { $('.p-subs span', box).textContent = text || ''; }
 
   // ── panel ──
   function shown() { return box.classList.contains('ui'); }
@@ -79,8 +123,8 @@ export function createPlayer(tv) {
 
   function drawBar() {
     if (!active) return;
-    const dur = active.engine.dur();
-    const pos = active.scrub ? active.scrub.target : active.engine.pos();
+    const dur = active.engine ? active.engine.dur() : 0;
+    const pos = active.scrub ? active.scrub.target : (active.engine ? active.engine.pos() : 0);
     const f = dur ? Math.max(0, Math.min(1, pos / dur)) : 0;
     $('.p-fill', box).style.transform = 'scaleX(' + f + ')';
     $('.p-thumb', box).style.transform = 'translateX(' + Math.round(f * BAR) + 'px)';
@@ -90,13 +134,44 @@ export function createPlayer(tv) {
     box.classList.toggle('scrubbing', !!active.scrub);
   }
 
-  // buttons: transport in the middle, tracks and the next episode on the right
+  function stopExtSubs() {
+    if (!active) return;
+    clearInterval(active.subTimer);
+    active.subTimer = 0;
+    setSubText('');
+  }
+
+  function startExtSubs(idx) {
+    stopExtSubs();
+    const entry = active.extSubs[idx];
+    if (!entry) return;
+    active.extSubIdx = idx;
+    if (active.engine) active.engine.selectText(null);
+    const run = (cues) => {
+      if (!active || active.extSubIdx !== idx) return;
+      entry.cues = cues;
+      const tick = () => {
+        if (!active || active.extSubIdx !== idx || !active.engine) return;
+        const p = active.engine.pos();
+        const hit = cues.find((c) => p >= c.start && p <= c.end);
+        setSubText(hit ? hit.text : '');
+      };
+      tick();
+      active.subTimer = setInterval(tick, 250);
+    };
+    if (entry.cues) run(entry.cues);
+    else fetchSubs(entry.url).then(run, () => { msg('Не вдалося завантажити субтитри'); });
+  }
+
+  // buttons: transport in the middle, tracks / quality / next episode on the right
   function buttons() {
     if (active.audio) return [{ act: 'prev', html: ICON.prev }, { act: 'toggle', html: active.paused ? ICON.play : ICON.pause }, { act: 'nexttrack', html: ICON.next }];
-    const t = active.engine.tracks();
+    const t = active.engine ? active.engine.tracks() : { audio: [], text: [] };
     const out = [{ act: 'back', html: ICON.back }, { act: 'toggle', html: active.paused ? ICON.play : ICON.pause }, { act: 'fwd', html: ICON.fwd }];
     if (t.audio.length > 1) out.push({ act: 'audio', html: 'Озвучка', text: true });
-    if (t.text.length) out.push({ act: 'subs', html: 'Субтитри', text: true });
+    else if (active.voices && active.voices.length > 1 && active.onVoice) out.push({ act: 'voice', html: 'Озвучка', text: true });
+    if (active.qualities && active.qualities.length > 1) out.push({ act: 'quality', html: esc(active.quality || 'Якість'), text: true });
+    if (t.text.length || (active.extSubs && active.extSubs.length)) out.push({ act: 'subs', html: 'Субтитри', text: true });
     if (active.next) out.push({ act: 'nextep', html: esc(active.next) + ' ›', text: true });
     return out;
   }
@@ -112,10 +187,18 @@ export function createPlayer(tv) {
     $$('.p-btn', box).forEach((el, i) => el.classList.toggle('focus', active.zone === 'btns' && !active.list && i === active.btn));
   }
 
-  // a list of tracks over the buttons
+  // a list of tracks / qualities / voices over the buttons
   function openList(kind) {
-    const t = active.engine.tracks();
-    const items = kind === 'audio' ? t.audio : [{ id: null, label: 'Вимкнено', on: !t.text.some((x) => x.on) }].concat(t.text);
+    const t = active.engine ? active.engine.tracks() : { audio: [], text: [] };
+    let items = [];
+    if (kind === 'audio') items = t.audio;
+    else if (kind === 'voice') items = active.voices.map((v) => ({ id: v, label: v, on: v === active.voice }));
+    else if (kind === 'quality') items = active.qualities.map((q) => ({ id: q.label, label: q.label, url: q.url, reserve: q.reserve, on: q.label === active.quality }));
+    else {
+      const ext = (active.extSubs || []).map((s, i) => ({ id: 'ext:' + i, label: s.label, extIdx: i, on: active.extSubIdx === i }));
+      const off = !t.text.some((x) => x.on) && active.extSubIdx < 0;
+      items = [{ id: null, label: 'Вимкнено', on: off }].concat(t.text).concat(ext);
+    }
     const cur = Math.max(0, items.findIndex((x) => x.on));
     active.list = { kind, items, idx: cur };
     drawList();
@@ -126,17 +209,47 @@ export function createPlayer(tv) {
     const el = $('.p-list', box);
     if (!l) { el.className = 'p-list'; el.innerHTML = ''; drawFocus(); return; }
     el.className = 'p-list on';
-    el.innerHTML = '<div class="p-list-title">' + (l.kind === 'audio' ? 'Озвучка' : 'Субтитри') + '</div>' +
+    const titles = { audio: 'Озвучка', voice: 'Озвучка', quality: 'Якість', subs: 'Субтитри' };
+    el.innerHTML = '<div class="p-list-title">' + (titles[l.kind] || '') + '</div>' +
       l.items.map((x, i) => '<div class="p-item' + (i === l.idx ? ' focus' : '') + '">' + (x.on ? '✓ ' : '') + esc(x.label) + '</div>').join('');
     drawFocus();
   }
   function pickFromList() {
     const l = active.list;
     const x = l.items[l.idx];
-    if (l.kind === 'audio') active.engine.selectAudio(x.id);
-    else active.engine.selectText(x.id);
     active.list = null;
     drawList();
+    if (!x) return;
+    if (l.kind === 'audio') {
+      active.engine.selectAudio(x.id);
+    } else if (l.kind === 'quality') {
+      if (x.url && x.label !== active.quality) {
+        active.reopen({ url: x.url, reserve: x.reserve, quality: x.label });
+        return;
+      }
+    } else if (l.kind === 'voice') {
+      if (x.id !== active.voice && active.onVoice) {
+        msg('Перемикаю озвучку…');
+        Promise.resolve(active.onVoice(x.id)).then((r) => {
+          if (!active || !r || !r.url) { msg('Не вдалося змінити озвучку'); return; }
+          active.reopen({
+            url: r.url, reserve: r.reserve || '',
+            qualities: r.qualities || active.qualities, quality: r.quality || active.quality,
+            voice: r.voice || x.id, subtitles: r.subtitles,
+            sub: r.sub,
+          });
+        }, () => { if (active) msg('Не вдалося змінити озвучку'); });
+        return;
+      }
+    } else {
+      if (x.extIdx != null) {
+        startExtSubs(x.extIdx);
+      } else {
+        active.extSubIdx = -1;
+        stopExtSubs();
+        active.engine.selectText(x.id);
+      }
+    }
     show();
   }
 
@@ -185,7 +298,7 @@ export function createPlayer(tv) {
     else if (a === 'toggle') togglePause();
     else if (a === 'prev') active.step(-1);
     else if (a === 'nexttrack') active.step(1);
-    else if (a === 'audio' || a === 'subs') openList(a);
+    else if (a === 'audio' || a === 'voice' || a === 'quality' || a === 'subs') openList(a);
     else if (a === 'nextep') active.done(true);
   }
 
@@ -196,7 +309,6 @@ export function createPlayer(tv) {
     obj.type = 'application/avplayer';
     obj.className = 'p-av';
     $('.p-screen', box).appendChild(obj);
-    const subsEl = $('.p-subs span', box);
     let subsTimer = 0;
     let textOn = null;          // selected TEXT track index, null = off
     let seeking = false;
@@ -209,9 +321,9 @@ export function createPlayer(tv) {
       // AVPlay hands over subtitle text; the app draws it (Samsung's subtitles guide, a Tizen forum example)
       onsubtitlechange: (duration, text) => {
         if (textOn === null) return;
-        subsEl.textContent = String(text || '').replace(/<[^>]*>/g, '');
+        setSubText(String(text || '').replace(/<[^>]*>/g, ''));
         clearTimeout(subsTimer);
-        subsTimer = setTimeout(() => { subsEl.textContent = ''; }, Number(duration) || 3000);
+        subsTimer = setTimeout(() => { if (textOn !== null) setSubText(''); }, Number(duration) || 3000);
       },
     });
     av.prepareAsync(() => {
@@ -224,7 +336,7 @@ export function createPlayer(tv) {
     function seekTo(ms) {
       if (seeking) { pending = ms; return; }
       seeking = true;
-      const doneSeek = () => { seeking = false; subsEl.textContent = ''; if (pending !== null) { const p = pending; pending = null; seekTo(p); } };
+      const doneSeek = () => { seeking = false; if (textOn !== null) setSubText(''); if (pending !== null) { const p = pending; pending = null; seekTo(p); } };
       try { av.seekTo(Math.round(ms), doneSeek, doneSeek); } catch (e) { seeking = false; }
     }
     const parse = (t) => { try { return JSON.parse(t.extra_info || '{}'); } catch (e) { return {}; } };
@@ -250,13 +362,13 @@ export function createPlayer(tv) {
       selectAudio: (id) => { try { av.setSelectTrack('AUDIO', id); } catch (e) { msg('Не вдалося змінити озвучку'); } },
       selectText: (id) => {
         textOn = id;
-        subsEl.textContent = '';
+        setSubText('');
         try {
           if (id === null) av.setSilentSubtitle(true);
           else { av.setSelectTrack('TEXT', id); av.setSilentSubtitle(false); }
         } catch (e) { msg('Не вдалося ввімкнути субтитри'); }
       },
-      stop: () => { clearTimeout(subsTimer); subsEl.textContent = ''; try { av.stop(); av.close(); } catch (e) { /* ignore */ } obj.parentNode && obj.parentNode.removeChild(obj); },
+      stop: () => { clearTimeout(subsTimer); setSubText(''); try { av.stop(); av.close(); } catch (e) { /* ignore */ } obj.parentNode && obj.parentNode.removeChild(obj); },
     };
   }
 
@@ -287,12 +399,17 @@ export function createPlayer(tv) {
     state() {
       if (!active) return null;
       return { ui: shown(), zone: active.zone, paused: active.paused, buttons: (active.btns || []).map((b) => b.act),
-        pos: Math.round(active.engine.pos() / 1000), dur: Math.round(active.engine.dur() / 1000), tracks: active.engine.tracks() };
+        pos: Math.round(active.engine.pos() / 1000), dur: Math.round(active.engine.dur() / 1000), tracks: active.engine.tracks(),
+        quality: active.quality || '', voice: active.voice || '', extSubs: (active.extSubs || []).length };
     },
     play(opts) {
       return new Promise((resolve) => {
         const audio = !!opts.queue;
-        const queue = opts.queue || [{ url: opts.url, title: opts.title, sub: opts.sub, start: opts.start }];
+        const queue = opts.queue || [{
+          url: opts.url, reserve: opts.reserve || '', title: opts.title, sub: opts.sub, start: opts.start,
+          qualities: opts.qualities || [], quality: opts.quality || '',
+          voices: opts.voices || [], voice: opts.voice || '', subtitles: opts.subtitles || [],
+        }];
         let idx = opts.index || 0;
         box.classList.add('on');
         box.classList.toggle('audio', audio);
@@ -303,6 +420,7 @@ export function createPlayer(tv) {
           const res = { pos: active.engine.pos(), dur: active.engine.dur(), next: next === true };
           clearInterval(active.timer);
           clearTimeout(active.hideTimer);
+          stopExtSubs();
           if (active.scrub) clearTimeout(active.scrub.timer);
           active.engine.stop();
           active = null;
@@ -312,29 +430,80 @@ export function createPlayer(tv) {
           resolve(res);
         };
         // the stream's tracks are known only once it plays: the buttons are drawn again then
-        const onReady = () => { msg(''); drawButtons(); show(); setTimeout(() => { if (active) drawButtons(); }, 1500); };
-        // end of a track: the next one in a queue, otherwise close
+        const onReady = () => {
+          if (!active) return;
+          active.readyOnce = true;
+          msg('');
+          drawButtons();
+          show();
+          setTimeout(() => { if (active) drawButtons(); }, 1500);
+        };
+        // end of a track: the next one in a queue, otherwise close; on initial stream error try reserve URL once
         const onError = (text, ended) => {
-          if (!ended) { msg(text); return; }
+          if (!active) return;
+          if (!ended) {
+            if (!active.readyOnce && active.tr && active.tr.reserve && !active.triedReserve) {
+              active.triedReserve = true;
+              const fallbackUrl = active.tr.reserve;
+              clearInterval(active.timer);
+              active.engine.stop();
+              msg('Пробую резерв…');
+              active.engine = (useAv ? avplayEngine : videoEngine)(fallbackUrl, active.tr.start || 0, onReady, onError);
+              active.timer = setInterval(drawBar, 1000);
+              return;
+            }
+            msg(text);
+            return;
+          }
           if (audio && idx + 1 < queue.length) start(idx + 1);
           else finish();
         };
-        function start(i) {
+        function start(i, overrideStart) {
           if (active.engine) { clearInterval(active.timer); active.engine.stop(); }
+          stopExtSubs();
           idx = i;
           const tr = queue[i];
+          active.tr = tr;
+          active.zone = 'bar';
+          active.btn = 1;
+          active.triedReserve = false;
+          active.readyOnce = false;
+          active.paused = false;
+          active.qualities = tr.qualities || [];
+          active.quality = tr.quality || '';
+          active.voices = tr.voices || [];
+          active.voice = tr.voice || '';
+          active.extSubs = tr.subtitles || [];
+          active.extSubIdx = -1;
           $('.p-title', box).textContent = tr.title || '';
           $('.p-sub', box).textContent = (tr.sub || '') + (audio && queue.length > 1 ? (tr.sub ? ' · ' : '') + (i + 1) + ' з ' + queue.length : '');
           $('.p-cover', box).style.backgroundImage = tr.cover ? 'url("' + String(tr.cover).replace(/["\\]/g, '') + '")' : '';
           msg('Завантаження…');
-          active.engine = (useAv ? avplayEngine : videoEngine)(tr.url, tr.start || 0, onReady, onError);
+          const pos = overrideStart != null ? overrideStart : (tr.start || 0);
+          active.engine = (useAv ? avplayEngine : videoEngine)(tr.url, pos, onReady, onError);
           active.timer = setInterval(drawBar, 1000);
           drawButtons();
           drawBar();
         }
-        active = { paused: false, done: finish, audio, engine: null, zone: 'bar', btn: 1, list: null, scrub: null,
-          next: audio ? null : opts.next || null, hideTimer: 0,
-          step: (d) => { const j = idx + d; if (j >= 0 && j < queue.length) start(j); } };
+        active = {
+          paused: false, done: finish, audio, engine: null, zone: 'bar', btn: 1, list: null, scrub: null,
+          next: audio ? null : opts.next || null, hideTimer: 0, subTimer: 0, extSubIdx: -1,
+          qualities: [], quality: '', voices: [], voice: '', extSubs: [],
+          onVoice: audio ? null : opts.onVoice || null,
+          reopen(nextOpts) {
+            const pos = active.engine ? active.engine.pos() : 0;
+            const tr = active.tr;
+            tr.url = nextOpts.url;
+            tr.reserve = nextOpts.reserve || '';
+            if (nextOpts.qualities) tr.qualities = nextOpts.qualities;
+            if (nextOpts.quality != null) tr.quality = nextOpts.quality;
+            if (nextOpts.voice != null) tr.voice = nextOpts.voice;
+            if (nextOpts.subtitles) tr.subtitles = nextOpts.subtitles;
+            if (nextOpts.sub != null) tr.sub = nextOpts.sub;
+            start(idx, pos > 2000 ? pos : 0);
+          },
+          step: (d) => { const j = idx + d; if (j >= 0 && j < queue.length) start(j); },
+        };
         start(idx);
       });
     },

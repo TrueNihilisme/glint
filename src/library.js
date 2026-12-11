@@ -61,3 +61,52 @@ export function libraryRows(section) {
   if (fav.length) rows.push({ title: 'Моє', style: 'wide', order: 2, items: fav.map((id) => l.items[id]) });
   return rows;
 }
+
+// Merge remote sync payload ({ progress?, fav?, items? }) without overwriting newer local timestamps
+export function mergeSync(data) {
+  if (!data) return false;
+  let changed = false;
+  const progress = load('progress', {});
+  const l = lib();
+
+  const remoteProg = data.progress || {};
+  Object.keys(remoteProg).forEach((id) => {
+    const r = remoteProg[id];
+    const cur = progress[id];
+    if (!r) return;
+    if (!cur || (r.updated && (!cur.updated || r.updated > cur.updated))) {
+      progress[id] = r;
+      changed = true;
+    }
+  });
+
+  const remoteItems = data.items || {};
+  Object.keys(remoteItems).forEach((id) => {
+    if (!l.items[id] && remoteItems[id]) {
+      l.items[id] = remoteItems[id];
+      changed = true;
+    }
+  });
+
+  (data.fav || []).forEach((id) => {
+    if (l.items[id] && l.fav.indexOf(id) < 0) {
+      l.fav.push(id);
+      changed = true;
+    }
+  });
+
+  Object.keys(remoteProg).forEach((id) => {
+    const p = progress[id];
+    if (l.items[id] && p && !p.done && (p.s || p.pos > 60000) && l.recent.indexOf(id) < 0) {
+      l.recent.push(id);
+      changed = true;
+    }
+  });
+  if (l.recent.length > MAX) l.recent = l.recent.slice(0, MAX);
+
+  if (changed) {
+    save('progress', progress);
+    save('library', l);
+  }
+  return changed;
+}

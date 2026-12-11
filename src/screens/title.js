@@ -7,14 +7,16 @@ import { picOf } from '../../kit/color.js';
 
 // The title page: what the row card knew at once, then details from the first extension that has them.
 // For series: seasons, ranges of 20 when a season is longer, episodes; it opens on the next unwatched one.
-// «Source» and «Voice» chips choose where to play from; Play and Enter on an episode open the player.
+// «Source», «Voice» and «Quality» chips choose where to play from; Play and Enter on an episode open the player.
 //
 // Extension API used here (all optional):
-//   details(item, ctx)          → Promise<{ desc, year, genres[], runtime, rating, cast[], director, original, imdb, lang,
+//   details(item, ctx)          → Promise<{ desc, year, genres[], runtime, rating, cast[], director, original, imdb, kp, lang,
 //                                           backdrop, seasons: [{ n, count }] } | null>
 //   episodes(item, season, ctx) → Promise<[{ n, name, runtime, still }]>
-//   sources(item, ctx)          → Promise<[{ id, name, note? }]>
-//   play(item, sourceId, { season, episode, voice }, ctx) → Promise<{ url, title?, voices?: [name], voice? }>
+//   sources(item, ctx, onUpd?)  → Promise<[{ id, name, url?, note? }]>
+//   play(item, sourceId, { season, episode, voice, quality, sourceUrl }, ctx)
+//                               → Promise<{ url, reserve?, qualities?, quality?, voices?, voice?, subtitles? }>
+//   syncProgress(item, prog, ctx) / syncFav(item, on, ctx)
 //
 // deps: { focus, bg, toast, player, section }
 
@@ -33,12 +35,33 @@ function firstAnswer(method, args) {
   return p;
 }
 
-function allSources(item) {
+function mapSourceList(e, list) {
+  return (list || []).map((s) => ({ ext: e, id: s.id, name: s.name, url: s.url || '', note: s.note || '' }));
+}
+
+function allSources(item, onUpdate) {
   const exts = extensions().filter((e) => typeof e.sources === 'function');
-  return Promise.all(exts.map((e) => Promise.resolve().then(() => e.sources(item, contextFor(e)))
-    .then((list) => (list || []).map((s) => ({ ext: e, id: s.id, name: s.name, note: s.note || '' })))
+  const byExt = exts.map(() => []);
+  return Promise.all(exts.map((e, idx) => Promise.resolve().then(() => e.sources(item, contextFor(e), (partial) => {
+    byExt[idx] = mapSourceList(e, partial);
+    if (onUpdate) onUpdate([].concat.apply([], byExt));
+  }))
+    .then((list) => {
+      byExt[idx] = mapSourceList(e, list);
+      return byExt[idx];
+    })
     .catch((err) => { problem((e.name || e.id) + ' sources: ' + (err && err.message || err)); return []; })))
     .then((lists) => [].concat.apply([], lists));
+}
+
+function syncExts(method, args) {
+  extensions().forEach((e) => {
+    if (typeof e[method] === 'function') {
+      Promise.resolve().then(() => e[method].apply(e, args.concat([contextFor(e)]))).catch((err) => {
+        problem((e.name || e.id) + ' ' + method + ': ' + (err && err.message || err));
+      });
+    }
+  });
 }
 
 function metaLine(it, d) {
@@ -63,6 +86,8 @@ export function createTitle(root, item, deps) {
   let src = load('src.' + item.id, 0);
   let voices = [];
   let voice = load('voice.' + item.id, null);
+  let qualities = [];
+  let quality = load('qual.' + item.id, null);
 
   const seriesSeasons = () => (d && d.seasons ? d.seasons.filter((s) => s.count > 0) : []);
   const isSeries = () => !!(item.tmdb && item.tmdb.type === 'tv') || seriesSeasons().length > 0;
@@ -91,8 +116,9 @@ export function createTitle(root, item, deps) {
         (d.cast && d.cast.length ? '<p><span>У ролях</span><br>' + esc(d.cast.slice(0, 4).join(', ')) + '</p>' : '') +
         (d.director ? '<p><span>' + (isSeries() ? 'Автори' : 'Режисер') + '</span><br>' + esc(d.director) + '</p>' : '') + '</div>' : '') +
       '</section>' +
-      '<section class="tsec" data-zone="tsrc"><span class="chip">' + esc(srcLabel()) + ' ▾</span>' +
-        (voices.length ? '<span class="chip">Озвучка: ' + esc(voice || voices[0]) + ' ▾</span>' : '') + '</section>' +
+      '<section class="tsec" data-zone="tsrc"><span class="chip" data-kind="src">' + esc(srcLabel()) + ' ▾</span>' +
+        (voices.length ? '<span class="chip" data-kind="voice">Озвучка: ' + esc(voice || voices[0]) + ' ▾</span>' : '') +
+        (qualities.length > 1 ? '<span class="chip" data-kind="qual">Якість: ' + esc(quality || qualities[0].label) + ' ▾</span>' : '') + '</section>' +
       (seasons.length ? '<section class="tsec" data-zone="tseason">' + seasons.map((s) =>
         '<span class="chip' + (s.n === season ? ' cur' : '') + '">Сезон ' + s.n + '</span>').join('') + '</section>' +
         '<section class="tsec" data-zone="trange"></section>' +
@@ -168,27 +194,51 @@ export function createTitle(root, item, deps) {
     if (y !== lastY) { lastY = y; translateY($('.tscroll', root), y); }
   }
 
+  function subLine(s, source) {
+    return (s ? 'Сезон ' + s + ', серія ' + eNum(s) + ' · ' : '') + source.name + (voice ? ' · ' + voice : '');
+  }
+  let curEp = 0;
+  function eNum() { return curEp; }
+
   // ── playing ──
   function play(s, e) {
     if (!sources || !sources.length) {
       deps.toast(sources === null ? 'Джерела ще шукаються…' : 'Нема джерел: підключіть розширення з джерелами (Lampac)');
       return;
     }
+    curEp = e;
     const source = sources[src % sources.length];
     deps.toast('Відкриваю: ' + source.name + (s ? ' · С' + s + ' Е' + e : ''));
-    Promise.resolve().then(() => source.ext.play(item, source.id, { season: s, episode: e, voice }, contextFor(source.ext)))
+    Promise.resolve().then(() => source.ext.play(item, source.id, { season: s, episode: e, voice, quality, sourceUrl: source.url }, contextFor(source.ext)))
       .then((r) => {
         if (!r || !r.url) { deps.toast(source.name + ': нічого не знайшлось — спробуйте інше джерело'); return; }
         if (r.voices && r.voices.length) { voices = r.voices; if (!voice || voices.indexOf(voice) < 0) voice = r.voice || voices[0]; }
+        if (r.qualities && r.qualities.length) { qualities = r.qualities; quality = r.quality || qualities[0].label; }
         touch(item, deps.section);   // → «Продовжити перегляд» in its section
         const start = s ? (progress && progress.s === s && progress.e === e ? progress.pos || 0 : 0) : (progress ? progress.pos || 0 : 0);
         const nx = s ? nextEpisode(s, e) : null;
         return deps.player.play({
           url: r.url,
+          reserve: r.reserve || '',
           title: item.title,
           sub: (s ? 'Сезон ' + s + ', серія ' + e + ' · ' : '') + source.name + (voice ? ' · ' + voice : ''),
           start: start > 60000 ? start - 5000 : 0,
           next: nx ? (nx.s === s ? 'Серія ' + nx.e : 'Сезон ' + nx.s) : null,
+          qualities: qualities,
+          quality: quality,
+          voices: voices,
+          voice: voice,
+          subtitles: r.subtitles || [],
+          onVoice: (nextVoice) => {
+            voice = nextVoice;
+            save('voice.' + item.id, voice);
+            return source.ext.play(item, source.id, { season: s, episode: e, voice: nextVoice, quality, sourceUrl: source.url }, contextFor(source.ext))
+              .then((nr) => {
+                if (!nr || !nr.url) return null;
+                if (nr.qualities && nr.qualities.length) { qualities = nr.qualities; quality = nr.quality || quality; }
+                return Object.assign({}, nr, { sub: subLine(s, source) });
+              });
+          },
         }).then((res) => {
           // «next episode» in the player: this one counts as watched and the next one starts
           remember(s, e, res.next ? { pos: 1, dur: 1 } : res);
@@ -210,12 +260,14 @@ export function createTitle(root, item, deps) {
     const done = res.dur > 0 && res.pos / res.dur > 0.92;
     if (s) {
       const eCount = (eps.length && season === s) ? eps[eps.length - 1].n : e;
-      all[item.id] = done ? (e < eCount ? { s, e: e + 1, pos: 0 } : { s: s + 1, e: 1, pos: 0 }) : { s, e, pos: res.pos, dur: res.dur };
+      all[item.id] = done ? (e < eCount ? { s, e: e + 1, pos: 0, dur: 0, updated: Date.now() } : { s: s + 1, e: 1, pos: 0, dur: 0, updated: Date.now() })
+        : { s, e, pos: res.pos, dur: res.dur, updated: Date.now() };
     } else {
-      all[item.id] = done ? { pos: 0, done: true } : { pos: res.pos, dur: res.dur };
+      all[item.id] = done ? { pos: 0, dur: res.dur, done: true, updated: Date.now() } : { pos: res.pos, dur: res.dur, updated: Date.now() };
     }
     save('progress', all);
     progress = all[item.id];
+    syncExts('syncProgress', [item, progress]);
     draw();
     deps.focus.refresh();
   }
@@ -227,7 +279,9 @@ export function createTitle(root, item, deps) {
       onFocus: layout,
       onEnter: (i) => {
         if (i !== 0) {
-          deps.toast(toggleFav(item, deps.section) ? 'Додано в «Моє»' : 'Прибрано з «Мого»');
+          const fav = toggleFav(item, deps.section);
+          syncExts('syncFav', [item, fav]);
+          deps.toast(fav ? 'Додано в «Моє»' : 'Прибрано з «Мого»');
           draw();
           deps.focus.focus('tbtn', 1);
           return;
@@ -241,13 +295,20 @@ export function createTitle(root, item, deps) {
       items: () => $$('[data-zone="tsrc"] .chip', root),
       onFocus: layout,
       onEnter: (i) => {
-        if (i === 0 && sources && sources.length > 1) {
+        const chip = $$('[data-zone="tsrc"] .chip', root)[i];
+        const kind = chip && chip.getAttribute('data-kind');
+        if (kind === 'src' && sources && sources.length > 1) {
           src = (src + 1) % sources.length;
           save('src.' + item.id, src);
           voices = []; voice = null;
-        } else if (i === 1 && voices.length > 1) {
+          qualities = []; quality = null;
+        } else if (kind === 'voice' && voices.length > 1) {
           voice = voices[(voices.indexOf(voice) + 1) % voices.length];
           save('voice.' + item.id, voice);
+        } else if (kind === 'qual' && qualities.length > 1) {
+          const k = qualities.findIndex((q) => q.label === quality);
+          quality = qualities[(k + 1) % qualities.length].label;
+          save('qual.' + item.id, quality);
         }
         draw();
         deps.focus.focus('tsrc', i);
@@ -290,9 +351,10 @@ export function createTitle(root, item, deps) {
   deps.bg.set(item.backdrop || picOf(item), true);
   draw();
   firstAnswer('details', [item]).then((got) => {
+    if (!root.firstChild) return null;
     d = got || { desc: item.desc || '' };
-    // what sources need to find the title: original name, year, IMDb id, language
-    ['original', 'imdb', 'lang'].forEach((k) => { if (d[k]) item[k] = d[k]; });
+    // what sources need to find the title: original name, year, IMDb id, KinoPoisk id, language
+    ['original', 'imdb', 'kp', 'lang'].forEach((k) => { if (d[k]) item[k] = d[k]; });
     if (d.year) item.year = d.year;
     if (d.backdrop) deps.bg.set(d.backdrop, true);
     draw();
@@ -302,9 +364,16 @@ export function createTitle(root, item, deps) {
       loadSeason(start, progress && progress.s === start ? progress.e : 1);
     }
     deps.focus.refresh();
-    return allSources(item);
+    return allSources(item, (partial) => {
+      if (!root.firstChild) return;
+      sources = partial || [];
+      if (src >= sources.length) src = 0;
+      const chip = $('[data-zone="tsrc"] .chip[data-kind="src"]', root);
+      if (chip) chip.textContent = srcLabel() + ' ▾';
+    });
   }).then((list) => {
-    sources = list || [];
+    if (!list || !root.firstChild) return;
+    sources = list;
     if (src >= sources.length) src = 0;
     const z = deps.focus.zone();
     const i = deps.focus.index(z);
