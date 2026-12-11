@@ -140,7 +140,7 @@ export function applyPreset(preset) {
   if (load('preset.v', 0) === v) return;
   const list = entries();
   (preset.ext || []).forEach((e) => {
-    const k = list.findIndex((x) => fileKey(x.url) === fileKey(e.url));
+    const k = list.findIndex((x) => fileKey(x.url) === fileKey(e.url) || (e.replaces && fileKey(x.url) === fileKey(e.replaces)));
     if (k >= 0) list[k] = { url: e.url, on: list[k].on };
     else list.push({ url: e.url, on: e.on !== false });
   });
