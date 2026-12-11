@@ -397,6 +397,13 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ── start ──
+window.Glint.press = press;
+window.Glint.state = () => ({
+  screen: player.open ? 'player' : settingsOpen ? 'settings' : titleOpen ? 'title' : 'section',
+  section: current,
+  zone: focus.zone(),
+  player: player.state(),
+});
 registerMediaKeys();
 fit(tv);
 window.addEventListener('resize', () => fit(tv));
@@ -405,6 +412,13 @@ drawMenu();
 focus.set([menuZone], 'menu');
 loadExtensions().then(() => {
   ready = true;
+  extensions().forEach((e) => {
+    if (typeof e.init === 'function') {
+      Promise.resolve().then(() => e.init(contextFor(e))).catch((err) => {
+        problem((e.name || e.id) + ' init: ' + (err && err.message || err));
+      });
+    }
+  });
   drawMenu();
   const first = menuEntries()[0];
   if (first) openEntry(first.key);
